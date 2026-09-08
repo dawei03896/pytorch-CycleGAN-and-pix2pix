@@ -391,7 +391,19 @@ class MobileOne(nn.Module):
 PARAMS = {
     "s0_75": {"width_multipliers": (1.0, 1.0, 1.0, 1.0),
               "num_conv_branches": 4,
-              "num_blocks_per_stage": [3, 4, 4, 5]
+              "num_blocks_per_stage": [3, 4, 6, 8] #[3, 4, 4, 5]
+            },
+    "s0_75_skin": {"width_multipliers": (1.0, 1.0, 1.0, 1.0),
+              "num_conv_branches": 4,
+              "num_blocks_per_stage": [3, 4, 6, 8] #[3, 4, 4, 5]
+            },
+    "s0_75_wrinkle": {"width_multipliers": (1.0, 1.0, 1.0, 1.0),
+                  "num_conv_branches": 4,
+                  "num_blocks_per_stage": [2, 3, 3, 4]  #[3, 4, 4, 5]
+                },
+    "s0_75_skin_mid": {"width_multipliers": (1.0, 1.0, 1.0, 1.0),
+              "num_conv_branches": 4,
+              "num_blocks_per_stage": [4, 6, 6, 8] #[3, 4, 4, 5]
             },
     "s0": {"width_multipliers": (0.75, 1.0, 1.0, 2.0),
            "num_conv_branches": 4},

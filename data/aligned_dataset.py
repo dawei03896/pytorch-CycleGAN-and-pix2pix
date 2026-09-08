@@ -31,17 +31,25 @@ def is_image_file(filename):
 def make_dataset(dir, max_dataset_size=float("inf")):
     images = []
 
-    disable_images = []
-    for filename in os.listdir('/mnt/liudawei/dataset/Wrinkles_Removal/align_data/Disable'):
-        filename_pre, filename_post = os.path.splitext(filename)
-        filename = filename_pre + str("_wrinkle.jpg")
-        disable_images.append(filename)
+    # disable_images = []
+    # for filename in os.listdir('/mnt/liudawei/dataset/Wrinkles_Removal/align_data/Disable'):
+    #     filename_pre, filename_post = os.path.splitext(filename)
+    #     filename = filename_pre + str("_wrinkle.jpg")
+    #     disable_images.append(filename)
     
-    disable_images_2 = []
-    for filename in os.listdir('/mnt/liudawei/dataset/Wrinkles_Removal/align_data/Disable2'):
-        filename_pre, filename_post = os.path.splitext(filename)
-        filename = filename_pre + str("_wrinkle.jpg")
-        disable_images_2.append(filename)
+    # disable_images_2 = []
+    # for filename in os.listdir('/mnt/liudawei/dataset/Wrinkles_Removal/align_data/Disable2'):
+    #     filename_pre, filename_post = os.path.splitext(filename)
+    #     filename = filename_pre + str("_wrinkle.jpg")
+    #     disable_images_2.append(filename)
+
+    # disable_images_3 = []
+    # for filename in os.listdir('/mnt/liudawei/dataset/Wrinkles_Removal/align_data/Disable3'):
+    #     disable_images_3.append(filename)
+
+    disable_images = []
+    for filename in os.listdir('/mnt/data/liudawei/dataset/Retouching/skin_retouch/Disable'):
+        disable_images.append(filename)
 
     for root, _, fnames in sorted(os.walk(dir)):
         if len(fnames) <= 0:
@@ -49,10 +57,19 @@ def make_dataset(dir, max_dataset_size=float("inf")):
         
         for fname in fnames:
             if is_image_file(fname):
-                # if '.png' in fname:
+                # if '_naevus' in fname:
+                #     continue
+
+                # if '_ance' in fname:
+                #     continue
+
+                # if '_freckle' in fname:
+                #     continue
+
+                # if 'Baidu_' in fname:
                 #     continue
                 
-                if fname in disable_images or fname in disable_images_2:
+                if fname in disable_images:
                     continue
 
                 # if 'CelebAHQ_' in fname:
@@ -87,21 +104,25 @@ def clean_dataset(img_list, csv_dict):
         fdir, fname = os.path.split(fpath)
         fname_pre, fname_post = os.path.splitext(fname)
         
-        if 'CelebAHQ_' in fname:
-            fname = fname_pre.replace('CelebAHQ_', '') + fname_post
-        elif 'ID_Photo_V2' in fname :
-            fname_pre = fname_pre.replace('ID_Photo_V2_', '')
-            fname = str('_').join(fname_pre.split('_')[0:-1]) + fname_post
-        elif 'PR_Photo' in fname:
-            fname_pre = fname_pre.replace('PR_Photo_', '')
-            fname = str('_').join(fname_pre.split('_')[0:-1]) + fname_post
-        else:
-            # fname = fname_pre.split('_')[0] + fname_post
-            pass
+        # if 'CelebAHQ_' in fname:
+        #     fname = fname_pre.replace('CelebAHQ_', '') + fname_post
+        # elif 'ID_Photo_V2' in fname :
+        #     fname_pre = fname_pre.replace('ID_Photo_V2_', '')
+        #     fname = str('_').join(fname_pre.split('_')[0:-1]) + fname_post
+        # elif 'PR_Photo' in fname:
+        #     fname_pre = fname_pre.replace('PR_Photo_', '')
+        #     fname = str('_').join(fname_pre.split('_')[0:-1]) + fname_post
+        # else:
+        #     # fname = fname_pre.split('_')[0] + fname_post
+        #     pass
         
         fname_pre, fname_post = os.path.splitext(fname)
-        if fname_pre + str('.png') in csv_dict.keys() or fname_pre + str('.jpg') in csv_dict.keys():
+        # if fname_pre + str('.png') in csv_dict.keys() or fname_pre + str('.jpg') in csv_dict.keys():
+        #     img_list_clean.append(fpath)
+
+        if fname in csv_dict:
             img_list_clean.append(fpath)
+
     return img_list_clean
 
 
@@ -112,7 +133,30 @@ class AlignedDataset(BaseDataset):
     During test time, you need to prepare a directory '/path/to/data/test'.
     """
 
+    @staticmethod
+    def modify_commandline_options(parser, is_train):
+        """Add dataset-specific augmentation knobs (only used when is_train)."""
+        # ---- simulate_face_detection_crop ----
+        parser.add_argument('--detection_crop_prob', type=float, default=0.3,
+                            help='probability passed to simulate_face_detection_crop (currently unused inside, kept for future toggling)')
+        # ---- alignment jitter (生效于 FFHQ alignment 路径) ----
+        parser.add_argument('--alignment_offcenter_prob', type=float, default=0.12,
+                            help='probability of large offcenter alignment jitter (single-side black border)')
+        parser.add_argument('--alignment_mild_prob', type=float, default=0.60,
+                            help='probability of mild alignment jitter (small rotation/scale/translation)')
+        # ---- edge blackout (生效于活跃路径) ----
+        parser.add_argument('--edge_blackout_prob', type=float, default=0.15,
+                            help='probability of randomly blacking out 1~N edges of the aligned crop')
+        parser.add_argument('--edge_blackout_min_ratio', type=float, default=0.08,
+                            help='min ratio (per edge) of black region width/height')
+        parser.add_argument('--edge_blackout_max_ratio', type=float, default=0.30,
+                            help='max ratio (per edge) of black region width/height')
+        parser.add_argument('--edge_blackout_max_edges', type=int, default=2,
+                            help='max number of edges to black out simultaneously (1~4)')
+        return parser
+
     def __init__(self, opt):
+        BaseDataset.__init__(self, opt)
         # if '{' in opt.phase:
         #     phase_dict = ast.literal_eval(opt.phase)
         #     self.dir_A = [os.path.join(opt.dataroot, _) for _ in phase_dict['A']]
@@ -127,7 +171,7 @@ class AlignedDataset(BaseDataset):
         # assert(self.opt.load_size >= self.opt.crop_size)   # crop_size should be smaller than the size of loaded image
         self.input_nc = opt.output_nc if opt.direction == 'BtoA' else opt.input_nc
         self.output_nc = opt.input_nc if opt.direction == 'BtoA' else opt.output_nc
-        self.file_face_bboxes = os.path.join(opt.dataroot, 'train_align_eyebags_wrinkle_retouch_png_6_upgrade_baidu.csv')  # os.path.join(opt.dataroot, 'face_bboxes_ffhq_all.csv')
+        self.file_face_bboxes = os.path.join(opt.dataroot, 'train_align_v3.csv')  # os.path.join(opt.dataroot, 'face_bboxes_ffhq_all.csv')
         self.face_bboxes = {}
         # if os.path.exists(self.file_face_bboxes):
         #     with open(self.file_face_bboxes, encoding='utf-8-sig') as f:
@@ -136,15 +180,17 @@ class AlignedDataset(BaseDataset):
         
         if os.path.exists(self.file_face_bboxes):
             with open(self.file_face_bboxes, encoding='utf-8-sig') as f:
-                for row in csv.reader(f, skipinitialspace=True):
-                    # if "_ance" in row[0] or "_freckle" in row[0]:
-                    #     row[0] = row[0].replace(".jpg", ".png")
-                    if not os.path.exists(os.path.join(self.dir_AB, row[0])):
-                        continue
+                # for row in csv.reader(f, skipinitialspace=True):
+                #     if not os.path.exists(os.path.join(self.dir_AB, row[0])):
+                #         continue
 
-                    self.face_bboxes[row[0]] = [float(row[1]), float(row[2]), float(row[3]), float(row[4])]
-        
-        # self.AB_paths = clean_dataset(self.AB_paths, self.face_bboxes)
+                #     self.face_bboxes[row[0]] = [float(row[1]), float(row[2]), float(row[3]), float(row[4])]
+
+                with open(self.file_face_bboxes, encoding='utf-8-sig') as f:
+                    for row in csv.reader(f, skipinitialspace=True):
+                        self.face_bboxes[row[0]] = row[1:]
+            
+        self.AB_paths = clean_dataset(self.AB_paths, self.face_bboxes)
         print("train dataset path: {}, train dataset size: {}".format(self.dir_AB, len(self.AB_paths)))
         
         # self.dir_M = os.path.join(opt.dataroot, 'mask')
@@ -152,15 +198,32 @@ class AlignedDataset(BaseDataset):
         # self.train_shape = (640, 512)
         # mobile
         self.train_shape = (480, 384)
+        print('train_shape: {}'.format(self.train_shape))
         self.transform_params_AB = transforms.Compose([
-            # transforms.Resize([self.train_shape[0], self.train_shape[1]]),
+            transforms.Resize([self.train_shape[0], self.train_shape[1]]),
             transforms.ToTensor(),
             transforms.Normalize([0.5, 0.5, 0.5], [0.5, 0.5, 0.5])
         ])
         self.transform_params_base = transforms.Compose([
-            # transforms.Resize([self.train_shape[0], self.train_shape[1]]),
+            transforms.Resize([self.train_shape[0], self.train_shape[1]]),
             transforms.ToTensor(),
         ])
+
+        # 遮挡增强素材
+        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.augment_image_dir = os.path.join(project_root, 'augment_image')
+        self.augment_hand_image_dir = os.path.join(project_root, 'augment_hand_image')
+        self.augment_image_paths = sorted([
+            os.path.join(self.augment_image_dir, f)
+            for f in os.listdir(self.augment_image_dir)
+            if f.lower().endswith(('.png', '.jpg', '.jpeg'))
+        ]) if os.path.isdir(self.augment_image_dir) else []
+        self.augment_hand_image_paths = sorted([
+            os.path.join(self.augment_hand_image_dir, f)
+            for f in os.listdir(self.augment_hand_image_dir)
+            if f.lower().endswith(('.png', '.jpg', '.jpeg'))
+        ]) if os.path.isdir(self.augment_hand_image_dir) else []
+        print(f"Occlusion augment images: {len(self.augment_image_paths)} objects, {len(self.augment_hand_image_paths)} hands")
 
     def augment_data(self, AB_path):
         AB_dir, AB_name = os.path.split(AB_path)
@@ -612,7 +675,383 @@ class AlignedDataset(BaseDataset):
         noisy[coords[0], coords[1]] = 0
 
         return noisy
-    
+
+    @staticmethod
+    def _transform_points(points, M):
+        """用 2x3 仿射矩阵变换点集, points: (N, 2), M: (2, 3)"""
+        ones = np.ones((points.shape[0], 1), dtype=np.float64)
+        pts_h = np.hstack([points.astype(np.float64), ones])  # (N, 3)
+        transformed = (M @ pts_h.T).T  # (N, 2)
+        return transformed
+
+    @staticmethod
+    def _transform_bbox(bbox, M):
+        """用 2x3 仿射矩阵变换 bbox [xmin,ymin,xmax,ymax]，取变换后的外接矩形"""
+        x1, y1, x2, y2 = bbox
+        corners = np.array([[x1, y1], [x2, y1], [x2, y2], [x1, y2]], dtype=np.float64)
+        transformed = AlignedDataset._transform_points(corners, M)
+        new_x1, new_y1 = transformed.min(axis=0)
+        new_x2, new_y2 = transformed.max(axis=0)
+        return np.array([new_x1, new_y1, new_x2, new_y2])
+
+    def simulate_face_detection_crop(self, A, B, landmarks, bboxes, prob=0.5):
+        """
+        模拟自然场景下人脸检测器的结果，对 A 和 B 施加一致的变换，
+        同步更新人脸关键点和检测框坐标。
+        从 5 种增强策略中随机选取 1~3 种进行组合：
+          - rotation: 旋转残差
+          - shift: 偏心裁切
+          - scale: 尺度抖动
+          - truncate: 边缘截断
+          - occlusion: 局部遮挡
+
+        Args:
+            A, B: numpy RGB uint8, shape (H, W, 3)
+            landmarks: (N, 2) 人脸关键点
+            bboxes: (1, 4) [xmin, ymin, xmax, ymax]
+        Returns:
+            A_crop, B_crop: 增强后的结果, numpy RGB uint8
+            landmarks_out: (N, 2) 变换后的关键点坐标
+            bboxes_out: (1, 4) 变换后的检测框坐标
+        """
+        landmarks = landmarks.astype(np.float64).copy()
+        bboxes = bboxes.astype(np.float64).copy()
+
+        # if random.random() > prob:
+        #     return A, B, landmarks, bboxes
+
+        h, w = A.shape[:2]
+        bbox_xmin, bbox_ymin, bbox_xmax, bbox_ymax = bboxes[0]
+        face_w = bbox_xmax - bbox_xmin
+        face_h = bbox_ymax - bbox_ymin
+        face_cx = (bbox_xmin + bbox_xmax) / 2.0
+        face_cy = (bbox_ymin + bbox_ymax) / 2.0
+
+        all_augments = ['rotation', 'shift', 'scale', 'truncate', 'occlusion']
+        num_chosen = random.randint(1, 3)
+        chosen_augments = random.sample(all_augments, num_chosen)
+
+        crop_cx, crop_cy = face_cx, face_cy
+        crop_w, crop_h = float(face_w), float(face_h)
+
+        # 1) 旋转残差：模拟歪头、侧头等真实场景 (±30°)
+        if 'rotation' in chosen_augments:
+            angle = random.uniform(-30, 30)
+            center = (face_cx, face_cy)
+            M_rot = cv2.getRotationMatrix2D(center, angle, 1.0)
+            A = cv2.warpAffine(A, M_rot, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT_101)
+            B = cv2.warpAffine(B, M_rot, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT_101)
+            landmarks = self._transform_points(landmarks, M_rot)
+            bboxes[0] = self._transform_bbox(bboxes[0], M_rot)
+            # 更新旋转后的 bbox 参数
+            bbox_xmin, bbox_ymin, bbox_xmax, bbox_ymax = bboxes[0]
+            face_cx = (bbox_xmin + bbox_xmax) / 2.0
+            face_cy = (bbox_ymin + bbox_ymax) / 2.0
+            crop_cx, crop_cy = face_cx, face_cy
+
+        # 2) 偏心裁切：检测框中心随机偏移
+        if 'shift' in chosen_augments:
+            shift_x = random.uniform(-0.1, 0.1) * face_w
+            shift_y = random.uniform(-0.1, 0.1) * face_h
+            crop_cx += shift_x
+            crop_cy += shift_y
+
+        # 3) 尺度抖动：检测框大小随机缩放
+        if 'scale' in chosen_augments:
+            s = random.uniform(0.85, 1.2)
+            crop_w *= s
+            crop_h *= s
+
+        # 保持宽高比约 4:5 (与 train_shape 384:480 一致)
+        target_ratio = 5.0 / 4.0
+        if crop_h / crop_w < target_ratio:
+            crop_h = crop_w * target_ratio
+        else:
+            crop_w = crop_h / target_ratio
+
+        # 4) 边缘截断：模拟检测框切掉部分额头/下巴/侧脸
+        if 'truncate' in chosen_augments:
+            truncate_side = random.choice(['top', 'bottom', 'left', 'right'])
+            truncate_ratio = random.uniform(0.05, 0.15)
+            if truncate_side == 'top':
+                crop_cy += crop_h * truncate_ratio * 0.5
+                crop_h *= (1.0 - truncate_ratio)
+            elif truncate_side == 'bottom':
+                crop_cy -= crop_h * truncate_ratio * 0.5
+                crop_h *= (1.0 - truncate_ratio)
+            elif truncate_side == 'left':
+                crop_cx += crop_w * truncate_ratio * 0.5
+                crop_w *= (1.0 - truncate_ratio)
+            elif truncate_side == 'right':
+                crop_cx -= crop_w * truncate_ratio * 0.5
+                crop_w *= (1.0 - truncate_ratio)
+
+        # 计算裁切坐标并 clamp
+        x1 = int(max(0, crop_cx - crop_w / 2))
+        y1 = int(max(0, crop_cy - crop_h / 2))
+        x2 = int(min(w, crop_cx + crop_w / 2))
+        y2 = int(min(h, crop_cy + crop_h / 2))
+
+        if x2 - x1 < 32 or y2 - y1 < 32:
+            return A, B, landmarks, bboxes
+
+        A_crop = A[y1:y2, x1:x2, :]
+        B_crop = B[y1:y2, x1:x2, :]
+
+        # 同步平移关键点和检测框到裁切后的坐标系
+        landmarks[:, 0] -= x1
+        landmarks[:, 1] -= y1
+        bboxes[0, 0] -= x1
+        bboxes[0, 1] -= y1
+        bboxes[0, 2] -= x1
+        bboxes[0, 3] -= y1
+
+        # clamp 到裁切区域边界
+        crop_h_out, crop_w_out = A_crop.shape[:2]
+        landmarks[:, 0] = np.clip(landmarks[:, 0], 0, crop_w_out - 1)
+        landmarks[:, 1] = np.clip(landmarks[:, 1], 0, crop_h_out - 1)
+        bboxes[0, 0] = np.clip(bboxes[0, 0], 0, crop_w_out - 1)
+        bboxes[0, 1] = np.clip(bboxes[0, 1], 0, crop_h_out - 1)
+        bboxes[0, 2] = np.clip(bboxes[0, 2], 0, crop_w_out - 1)
+        bboxes[0, 3] = np.clip(bboxes[0, 3], 0, crop_h_out - 1)
+
+        # 5) 局部遮挡：用真实素材图（物体/手部）遮挡部分人脸
+        if 'occlusion' in chosen_augments:
+            ch, cw = A_crop.shape[:2]
+            num_occluders = random.randint(1, 2)
+            for _ in range(num_occluders):
+                # 随机选择素材来源
+                all_occ_paths = self.augment_image_paths + self.augment_hand_image_paths
+                if len(all_occ_paths) == 0:
+                    break
+                occ_path = random.choice(all_occ_paths)
+                occ_img = Image.open(occ_path).convert('RGBA')
+
+                # 随机缩放到合适大小 (占画面 15%~45%)
+                occ_scale = random.uniform(0.15, 0.45)
+                occ_w = int(cw * occ_scale)
+                occ_h = int(occ_img.height * occ_w / max(occ_img.width, 1))
+                occ_h = max(min(occ_h, ch), 16)
+                occ_w = max(occ_w, 16)
+                occ_img = occ_img.resize((occ_w, occ_h), Image.BILINEAR)
+
+                # 随机旋转
+                if random.random() < 0.5:
+                    rot_angle = random.uniform(-30, 30)
+                    occ_img = occ_img.rotate(rot_angle, expand=True, resample=Image.BILINEAR)
+                    occ_w, occ_h = occ_img.size
+
+                # 随机放置位置（允许部分超出边界）
+                occ_x = random.randint(-occ_w // 4, max(0, cw - occ_w * 3 // 4))
+                occ_y = random.randint(-occ_h // 4, max(0, ch - occ_h * 3 // 4))
+
+                # 计算有效重叠区域
+                src_x1 = max(0, -occ_x)
+                src_y1 = max(0, -occ_y)
+                dst_x1 = max(0, occ_x)
+                dst_y1 = max(0, occ_y)
+                dst_x2 = min(cw, occ_x + occ_w)
+                dst_y2 = min(ch, occ_y + occ_h)
+                src_x2 = src_x1 + (dst_x2 - dst_x1)
+                src_y2 = src_y1 + (dst_y2 - dst_y1)
+
+                if dst_x2 <= dst_x1 or dst_y2 <= dst_y1:
+                    continue
+
+                occ_np = np.array(occ_img)
+                occ_rgb = occ_np[src_y1:src_y2, src_x1:src_x2, :3]
+                occ_alpha = occ_np[src_y1:src_y2, src_x1:src_x2, 3:4].astype(np.float32) / 255.0
+
+                # alpha 混合，对 A 和 B 施加相同遮挡
+                A_crop[dst_y1:dst_y2, dst_x1:dst_x2, :] = (
+                    occ_rgb * occ_alpha + A_crop[dst_y1:dst_y2, dst_x1:dst_x2, :] * (1.0 - occ_alpha)
+                ).astype(np.uint8)
+                B_crop[dst_y1:dst_y2, dst_x1:dst_x2, :] = (
+                    occ_rgb * occ_alpha + B_crop[dst_y1:dst_y2, dst_x1:dst_x2, :] * (1.0 - occ_alpha)
+                ).astype(np.uint8)
+
+        return A_crop, B_crop, landmarks, bboxes
+
+    def ffhq_face_alignment(self, landmarks, bboxes, pad_min=0, pad_max=0):
+        # Calculate auxiliary vectors.
+        eye_left     = landmarks[0]
+        eye_right    = landmarks[1]
+        eye_avg      = (eye_left + eye_right) * 0.5
+        eye_to_eye   = eye_right - eye_left
+        mouth_left   = landmarks[3]
+        mouth_right  = landmarks[4]
+        mouth_avg    = (mouth_left + mouth_right) * 0.5
+        eye_to_mouth = mouth_avg - eye_avg
+        # Choose oriented crop rectangle.
+        x = eye_to_eye - np.flipud(eye_to_mouth) * [-1, 1]
+        x /= np.hypot(*x)
+
+        # 支持 pad_min == pad_max 的固定 ratio 用法（之前用 random.choice + range 会
+        # 在两者相等时抛 IndexError: Cannot choose from an empty sequence）
+        assert pad_min <= pad_max, f"pad_min ({pad_min}) must be <= pad_max ({pad_max})"
+        ratio = random.randint(pad_min, pad_max) / 100.0
+        if np.hypot(*eye_to_eye) * 2.0 >= np.hypot(*eye_to_mouth) * 1.8:
+            x *= np.hypot(*eye_to_eye) * 2.0 * 0.7 * ratio
+        else:
+            x *= np.hypot(*eye_to_mouth) * 1.8 * 0.75 * ratio
+            
+        y = np.flipud(x) * [-1, 1] * 1.25
+        c = eye_avg + eye_to_mouth * 0.1
+        c[0] = (bboxes[0, 0] + bboxes[0, 2]) / 2
+        quad = np.stack([c - x - y, c - x + y, c + x + y, c + x - y])
+        return quad
+
+    def _build_alignment_jitter_matrix(self, eye_w, eye_h, mode='mild'):
+        """构造在 (eye_w, eye_h) 输出坐标系下的 jitter affine (2x3)。
+
+        与 FFHQ alignment 的 matrix 复合后只 warp 一次，模拟不同检测模型
+        给出的对齐结果差异。
+
+        Args:
+            eye_w, eye_h: 对齐输出尺寸
+            mode:
+                'mild':      常规检测抖动（小幅 rotation/scale/translation）
+                'offcenter': 侧脸/极端角度场景，大幅平移使人脸偏向一侧
+        Returns:
+            2x3 affine matrix (np.float64)
+        """
+        cx, cy = eye_w / 2.0, eye_h / 2.0
+
+        if mode == 'offcenter':
+            angle = random.uniform(-5, 5)      if random.random() < 0.4 else 0.0
+            scale = random.uniform(0.90, 1.05) if random.random() < 0.5 else 1.0
+            if random.random() < 0.85:
+                tx = random.uniform(0.15, 0.35) * eye_w * random.choice([-1, 1])
+                ty = random.uniform(-0.05, 0.05) * eye_h
+            else:
+                tx = random.uniform(-0.05, 0.05) * eye_w
+                ty = random.uniform(0.15, 0.30) * eye_h * random.choice([-1, 1])
+        else:  # 'mild'
+            angle = random.uniform(-6, 6)      if random.random() < 0.6 else 0.0
+            scale = random.uniform(0.95, 1.10) if random.random() < 0.7 else 1.0
+            tx = random.uniform(-0.06, 0.06) * eye_w if random.random() < 0.7 else 0.0
+            ty = random.uniform(-0.06, 0.06) * eye_h if random.random() < 0.7 else 0.0
+
+        M = cv2.getRotationMatrix2D((cx, cy), angle, scale)
+        M[0, 2] += tx
+        M[1, 2] += ty
+        return M
+
+    def _random_edge_blackout(self, A, B, landmarks=None, bboxes=None,
+                              prob=0.15, min_ratio=0.08, max_ratio=0.30,
+                              max_edges=2):
+        """以一定概率将 A/B 图像的 1~max_edges 条边用黑色遮挡，
+        模拟检测器单边偏置导致的黑边场景。
+
+        上下左右共 4 条边，每条被选中的边按 [min_ratio, max_ratio] 的比例
+        从该侧向内填黑。若提供 landmarks / bboxes，则同步把落入黑区的
+        关键点 / bbox 坐标 clamp 到可见区域。
+
+        Args:
+            A, B: numpy RGB uint8, shape (H, W, 3)
+            landmarks: (N, 2) or None
+            bboxes: (1, 4) or None
+            prob: 触发概率
+            min_ratio, max_ratio: 单边遮挡比例上下限
+            max_edges: 最多同时遮挡几条边 (1~4)
+        Returns:
+            A, B, landmarks, bboxes
+        """
+        if random.random() > prob:
+            return A, B, landmarks, bboxes
+
+        h, w = A.shape[:2]
+        edges = ['top', 'bottom', 'left', 'right']
+        n = random.randint(1, max(1, min(max_edges, 4)))
+        chosen = random.sample(edges, n)
+
+        A = A.copy()
+        B = B.copy()
+        top_cut = bot_cut = left_cut = right_cut = 0
+        for edge in chosen:
+            ratio = random.uniform(min_ratio, max_ratio)
+            if edge == 'top':
+                top_cut = int(h * ratio)
+                A[:top_cut, :, :] = 0
+                B[:top_cut, :, :] = 0
+            elif edge == 'bottom':
+                bot_cut = int(h * ratio)
+                A[h - bot_cut:, :, :] = 0
+                B[h - bot_cut:, :, :] = 0
+            elif edge == 'left':
+                left_cut = int(w * ratio)
+                A[:, :left_cut, :] = 0
+                B[:, :left_cut, :] = 0
+            elif edge == 'right':
+                right_cut = int(w * ratio)
+                A[:, w - right_cut:, :] = 0
+                B[:, w - right_cut:, :] = 0
+
+        if landmarks is not None:
+            landmarks = landmarks.copy()
+            landmarks[:, 0] = np.clip(landmarks[:, 0], left_cut, w - 1 - right_cut)
+            landmarks[:, 1] = np.clip(landmarks[:, 1], top_cut,  h - 1 - bot_cut)
+        if bboxes is not None:
+            bboxes = bboxes.copy()
+            bboxes[0, 0] = np.clip(bboxes[0, 0], left_cut, w - 1 - right_cut)
+            bboxes[0, 2] = np.clip(bboxes[0, 2], left_cut, w - 1 - right_cut)
+            bboxes[0, 1] = np.clip(bboxes[0, 1], top_cut,  h - 1 - bot_cut)
+            bboxes[0, 3] = np.clip(bboxes[0, 3], top_cut,  h - 1 - bot_cut)
+        return A, B, landmarks, bboxes
+
+    def color_jitter_opencv(
+        self,
+        img,
+        brightness=0.2,
+        contrast=0.2,
+        saturation=0.2,
+        hue=0.05
+    ):
+        """
+        img: BGR uint8 image (OpenCV 读入)
+        return: BGR uint8 image
+        """
+
+        assert img.dtype == np.uint8
+        out = img.astype(np.float32)
+
+        # ----------------------
+        # Brightness
+        # ----------------------
+        if brightness > 0:
+            b = random.uniform(-brightness, brightness) * 255
+            out += b
+
+        # ----------------------
+        # Contrast
+        # ----------------------
+        if contrast > 0:
+            c = random.uniform(1 - contrast, 1 + contrast)
+            mean = out.mean(axis=(0, 1), keepdims=True)
+            out = (out - mean) * c + mean
+
+        out = np.clip(out, 0, 255).astype(np.uint8)
+
+        # ----------------------
+        # Saturation & Hue
+        # ----------------------
+        if saturation > 0 or hue > 0:
+            hsv = cv2.cvtColor(out, cv2.COLOR_BGR2HSV).astype(np.float32)
+
+            # Saturation
+            if saturation > 0:
+                s = random.uniform(1 - saturation, 1 + saturation)
+                hsv[..., 1] *= s
+
+            # Hue
+            if hue > 0:
+                h = random.uniform(-hue, hue) * 180
+                hsv[..., 0] = (hsv[..., 0] + h) % 180
+
+            hsv[..., 1:] = np.clip(hsv[..., 1:], 0, 255)
+            out = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR)
+
+        return out
 
     def __getitem__(self, index):
         """Return a data point and its metadata information.
@@ -632,7 +1071,7 @@ class AlignedDataset(BaseDataset):
         AB_name_pre, AB_name_post = os.path.splitext(AB_name)
         if 'CelebAHQ_' in AB_path:
             A_name = AB_name_pre.split('_')[1] + AB_name_post
-        elif 'ID_Photo_V2' in AB_path :
+        elif 'ID_Photo_V2' in AB_path:
             AB_name_pre = AB_name_pre.replace('ID_Photo_V2_', '')
             A_name = str('_').join(AB_name_pre.split('_')[0:-1]) + AB_name_post
         elif 'PR_Photo' in AB_path:
@@ -643,6 +1082,7 @@ class AlignedDataset(BaseDataset):
             A_name= AB_name
         
         A_name_pre, A_name_post = os.path.splitext(A_name)
+        '''
         if random.random() > 2:
             AB = Image.open(AB_path).convert('RGB')
             w, h = AB.size
@@ -671,8 +1111,25 @@ class AlignedDataset(BaseDataset):
             M = AB[:, w2 * 2: w, :]
 
             h, w = A.shape[:2]
+        '''
+
+        if random.random() > 0.5:
+            AB = Image.open(AB_path).convert('RGB')
+        else:
+            AB = cv2.imread(AB_path, cv2.IMREAD_COLOR)
+            AB = Image.fromarray(cv2.cvtColor(AB.astype(np.uint8), cv2.COLOR_BGR2RGB))
+
+        AB = cv2.cvtColor(np.asarray(copy.deepcopy(AB)), cv2.COLOR_RGB2BGR)
+        if 0.5 < random.random() < 0.75:
+            AB = self.color_jitter_opencv(AB)
+        elif 0.75 <= random.random() < 1.0:
+            AB = self.color_jitter_opencv(AB, brightness=0.4, contrast=0.15, saturation=0.3)
+        AB = Image.fromarray(cv2.cvtColor(AB.astype(np.uint8), cv2.COLOR_BGR2RGB))  
+
+        w, h = AB.size
 
         # crop by face bbox
+        '''
         face_bbox = self.face_bboxes[A_name]
         xmin, ymin, xmax, ymax = int(face_bbox[0]), int(face_bbox[1]), int(face_bbox[2]), int(face_bbox[3])
         face_h, face_w = ymax - ymin, xmax - xmin
@@ -701,19 +1158,34 @@ class AlignedDataset(BaseDataset):
         A = A[ymin: ymax, xmin: xmax, :]    # A.crop((xmin, ymin, xmax, ymax))
         B = B[ymin: ymax, xmin: xmax, :]    # B.crop((xmin, ymin, xmax, ymax))
         M = M[ymin: ymax, xmin: xmax, :]    # M.crop((xmin, ymin, xmax, ymax))
+        '''
+
+        face_points = self.face_bboxes[A_name]
+        bbox_xmin, bbox_ymin, bbox_xmax, bbox_ymax = int(float(face_points[0])), \
+            int(float(face_points[1])), int(float(face_points[2])), int(float(face_points[3]))
+        
+        face_bboxes = np.array([bbox_xmin, bbox_ymin, bbox_xmax, bbox_ymax]).astype(np.uint32).reshape(1, -1)
+        face_landmarks = np.array(face_points[4:]).astype(np.int32).reshape(-1, 2)
+
+        ratio_mask_2 = ratio_A_2 = 1.0
+        w2 = int(w / 2)
+        B = AB.crop((0, 0, w2, h))
+        A = AB.crop((w2, 0, w, h))
+        A_copy = copy.deepcopy(A)
+        B_copy = copy.deepcopy(B)
        
-        # A = cv2.cvtColor(np.asarray(copy.deepcopy(A)), cv2.COLOR_RGB2BGR)
-        # B = cv2.cvtColor(np.asarray(copy.deepcopy(B)), cv2.COLOR_RGB2BGR)
+        A = cv2.cvtColor(np.asarray(copy.deepcopy(A)), cv2.COLOR_RGB2BGR)
+        B = cv2.cvtColor(np.asarray(copy.deepcopy(B)), cv2.COLOR_RGB2BGR)
         A_LAB, B_LAB = cv2.cvtColor(A, cv2.COLOR_BGR2LAB), cv2.cvtColor(B, cv2.COLOR_BGR2LAB)
-        ratio = random.choice(list(np.array(range(90, 110, 1)) / 100))
+        ratio = random.choice(list(np.array(range(80, 120, 1)) / 100))
         A_LAB[:, :, 0] = np.clip(A_LAB[:, :, 0] * ratio, 0, 255)
         B_LAB[:, :, 0] = np.clip(B_LAB[:, :, 0] * ratio, 0, 255)
         A = cv2.cvtColor(A_LAB.astype(np.uint8), cv2.COLOR_LAB2BGR)
         B = cv2.cvtColor(B_LAB.astype(np.uint8), cv2.COLOR_LAB2BGR)
 
-        A = cv2.resize(A, (self.train_shape[1], self.train_shape[0]), interpolation=cv2.INTER_LINEAR)
-        B = cv2.resize(B, (self.train_shape[1], self.train_shape[0]), interpolation=cv2.INTER_LINEAR)
-        M = cv2.resize(M, (self.train_shape[1], self.train_shape[0]), interpolation=cv2.INTER_LINEAR)
+        # A = cv2.resize(A, (self.train_shape[1], self.train_shape[0]), interpolation=cv2.INTER_LINEAR)
+        # B = cv2.resize(B, (self.train_shape[1], self.train_shape[0]), interpolation=cv2.INTER_LINEAR)
+        # M = cv2.resize(M, (self.train_shape[1], self.train_shape[0]), interpolation=cv2.INTER_LINEAR)
 
         # if random.random() > 0.5:
         #     A_h, A_w = A.shape[:2]
@@ -733,29 +1205,110 @@ class AlignedDataset(BaseDataset):
 
         # A = Image.fromarray(cv2.cvtColor(A.astype(np.uint8), cv2.COLOR_BGR2RGB)) 
         # B = Image.fromarray(cv2.cvtColor(B.astype(np.uint8), cv2.COLOR_BGR2RGB))
+        A = cv2.cvtColor(A.astype(np.uint8), cv2.COLOR_BGR2RGB)
+        B = cv2.cvtColor(B.astype(np.uint8), cv2.COLOR_BGR2RGB)
         # M = Image.fromarray(cv2.cvtColor(M.astype(np.uint8), cv2.COLOR_BGR2RGB))
+
+        # w, h = A.size
+        h, w = A.shape[:2]
+        
+        pad_min, pad_max = 100, 105
+        self.quad = self.ffhq_face_alignment(face_landmarks, face_bboxes, pad_min, pad_max)
+        eye_h, eye_w = int(np.sqrt(np.sum((self.quad[0] - self.quad[1])**2))), int(np.sqrt(np.sum((self.quad[0] - self.quad[3])**2)))
+        self.eye_quad = np.array([
+            [0, 0],                     # 左上角
+            [0, eye_h - 1],             # 左下角
+            [eye_w - 1, eye_h - 1],     # 右下角
+            [eye_w - 1, 0]              # 右上角
+        ], dtype=np.float32)
+        
+        matrix = cv2.getAffineTransform(src=self.quad[0:3, :].astype(np.float32), dst=self.eye_quad[0:3, :])
+
+        # === alignment jitter：按概率选择模式，模拟不同检测器的对齐差异 ===
+        p_off  = self.opt.alignment_offcenter_prob          # e.g. 0.12
+        p_mild = self.opt.alignment_mild_prob               # e.g. 0.60
+        r = random.random()
+        if r < p_off:                               # offcenter（侧脸单边黑边）
+            jitter_mode = 'offcenter'
+            border_mode  = cv2.BORDER_CONSTANT
+            border_value = 0
+        elif r < p_off + p_mild:                    # mild（常规几何抖动）
+            jitter_mode = 'mild'
+            border_mode  = cv2.BORDER_REFLECT_101
+            border_value = 0
+        else:                                       # 其余概率不做 jitter，原行为
+            jitter_mode = None
+            border_mode  = cv2.BORDER_CONSTANT
+            border_value = 0
+
+        if jitter_mode is not None:
+            M_jitter   = self._build_alignment_jitter_matrix(eye_w, eye_h, mode=jitter_mode)
+            matrix_3x3 = np.vstack([matrix,   [0, 0, 1]])
+            jitter_3x3 = np.vstack([M_jitter, [0, 0, 1]])
+            matrix     = (jitter_3x3 @ matrix_3x3)[:2, :].astype(np.float32)
+        # ================================================================
+
+        A, B = np.array(A), np.array(B)
+        A = cv2.warpAffine(
+            A,
+            matrix,
+            (eye_w, eye_h),
+            None,
+            flags=cv2.INTER_AREA,
+            borderMode=border_mode,
+            borderValue=border_value,
+        )
+
+        B = cv2.warpAffine(
+            B,
+            matrix,
+            (eye_w, eye_h),
+            None,
+            flags=cv2.INTER_AREA,
+            borderMode=border_mode,
+            borderValue=border_value,
+        )
+
+        # 将关键点和检测框同步变换到对齐后的坐标系
+        face_landmarks_aligned = self._transform_points(face_landmarks.astype(np.float64), matrix)
+        face_bboxes_aligned = np.array([self._transform_bbox(face_bboxes[0], matrix)]).reshape(1, -1)
+        
+
+        # 模拟真实人脸检测器裁切结果（旋转残差、偏心裁切、遮挡等）
+        # A, B, face_landmarks_aligned, face_bboxes_aligned = self.simulate_face_detection_crop(
+        #     A, B, face_landmarks, face_bboxes, prob=self.opt.detection_crop_prob
+        # )
+
+        # 模拟检测器单边偏置导致的黑边（任选 1~max_edges 条边用黑色遮挡）
+        A, B, face_landmarks_aligned, face_bboxes_aligned = self._random_edge_blackout(
+            A, B, face_landmarks_aligned, face_bboxes_aligned,
+            prob=self.opt.edge_blackout_prob,
+            min_ratio=self.opt.edge_blackout_min_ratio,
+            max_ratio=self.opt.edge_blackout_max_ratio,
+            max_edges=self.opt.edge_blackout_max_edges,
+        )
+
+        M = np.zeros_like(A)
+
         A = Image.fromarray(A.astype(np.uint8)) 
         B = Image.fromarray(B.astype(np.uint8))
-        M = Image.fromarray(cv2.cvtColor(M.astype(np.uint8), cv2.COLOR_BGR2RGB))
-        
+        M = Image.fromarray(M)
+
         if random.random() > 0.5:
             A = A.transpose(Image.FLIP_LEFT_RIGHT)
             B = B.transpose(Image.FLIP_LEFT_RIGHT)
             M = M.transpose(Image.FLIP_LEFT_RIGHT)
-        
-        # print(AB_path)
-        # A_image = util.tensor2im(A)
-        # B_image = util.tensor2im(B)
-        # A_image.save(os.path.join('/mnt/liudawei/project/pytorch-CycleGAN-and-pix2pix/datasets/retouchs/crop/', AB_name))
+
 
         # apply the same transform to both A and B
         A_t = self.transform_params_AB(A)
         B_t = self.transform_params_AB(B)
         A_b = self.transform_params_base(A)
+        B_b = self.transform_params_base(B)
         M_t = self.transform_params_base(M)
         # B_Base = self.transform_params_base(B)
 
-        return {'A': A_t, 'B': B_t, 'A_b' : A_b, 'M': M_t, 'A_paths': AB_path, 'B_paths': AB_path, 'ratio_mask': ratio_mask_2, 'ratio_A': ratio_A_2}
+        return {'A': A_t, 'B': B_t, 'A_b' : A_b, 'B_b' : B_b, 'M': M_t, 'A_paths': AB_path, 'B_paths': AB_path, 'ratio_mask': ratio_mask_2, 'ratio_A': ratio_A_2}
 
     def __len__(self):
         """Return the total number of images in the dataset."""

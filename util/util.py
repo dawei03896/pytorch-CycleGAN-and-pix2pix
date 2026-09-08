@@ -1,9 +1,44 @@
 """This module contains simple helper functions """
 from __future__ import print_function
 import torch
+import torch.distributed as dist
 import numpy as np
 from PIL import Image
 import os
+from pathlib import Path
+
+
+def init_ddp(gpu_ids=None):
+    """Initialize DDP if launched via torchrun, otherwise set single-GPU or CPU device.
+
+    Parameters:
+        gpu_ids (list) -- list of GPU ids from --gpu_ids option (used for non-DDP mode)
+
+    Returns:
+        device (torch.device) -- the device to use
+    """
+    is_ddp = "WORLD_SIZE" in os.environ and int(os.environ["WORLD_SIZE"]) > 1
+
+    if is_ddp:
+        if not dist.is_initialized():
+            dist.init_process_group(backend="nccl")
+        local_rank = int(os.environ["LOCAL_RANK"])
+        device = torch.device(f"cuda:{local_rank}")
+        torch.cuda.set_device(local_rank)
+    elif torch.cuda.is_available():
+        gpu_id = gpu_ids[0] if gpu_ids and len(gpu_ids) > 0 else 0
+        device = torch.device(f"cuda:{gpu_id}")
+        torch.cuda.set_device(gpu_id)
+    else:
+        device = torch.device("cpu")
+    print(f"Initialized with device {device}")
+    return device
+
+
+def cleanup_ddp():
+    """Clean up DDP process group if initialized."""
+    if dist.is_initialized():
+        dist.destroy_process_group()
 
 
 def tensor2im(input_image, imtype=np.uint8):
@@ -100,5 +135,4 @@ def mkdir(path):
     Parameters:
         path (str) -- a single directory path
     """
-    if not os.path.exists(path):
-        os.makedirs(path)
+    Path(path).mkdir(parents=True, exist_ok=True)

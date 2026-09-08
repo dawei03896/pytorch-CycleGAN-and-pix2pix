@@ -31,8 +31,14 @@ def is_image_file(filename):
 def make_dataset(dir, max_dataset_size=float("inf")):
     images = []
 
-    disable_images = os.listdir('/mnt/liudawei/dataset/Wrinkles_Removal/align_data/Disable')
-    disable_images_2 = os.listdir('/mnt/liudawei/dataset/Wrinkles_Removal/align_data/Disable2')
+    # disable_images = os.listdir('/mnt/data/liudawei/dataset/WrinkleRetouch/Disable')
+    # disable_images_2 = os.listdir('/mnt/data/liudawei/dataset/WrinkleRetouch/Disable2')
+    # disable_images_3 = os.listdir('/mnt/data/liudawei/dataset/WrinkleRetouch/Disable3')
+    
+    disable_images = []
+    for filename in os.listdir('/data/liudawei/dataset/SkinRetouch/Disable'):
+        disable_images.append(filename)
+    
     for root, _, fnames in sorted(os.walk(dir)):
         if len(fnames) <= 0:
             continue
@@ -42,7 +48,10 @@ def make_dataset(dir, max_dataset_size=float("inf")):
                 # if '.png' in fname:
                 #     continue
                 
-                if fname in disable_images or fname in disable_images_2:
+                if fname in disable_images:
+                    continue
+
+                if '_naevus' in fname:
                     continue
 
                 # if 'CelebAHQ_' in fname:
@@ -117,7 +126,7 @@ class AlignedDataset(BaseDataset):
         # assert(self.opt.load_size >= self.opt.crop_size)   # crop_size should be smaller than the size of loaded image
         self.input_nc = opt.output_nc if opt.direction == 'BtoA' else opt.input_nc
         self.output_nc = opt.input_nc if opt.direction == 'BtoA' else opt.output_nc
-        self.file_face_bboxes = os.path.join(opt.dataroot, 'train_align.csv')  # os.path.join(opt.dataroot, 'face_bboxes_ffhq_all.csv')
+        self.file_face_bboxes = os.path.join(opt.dataroot, 'train_align_nohighres_box_landmark.csv')  # os.path.join(opt.dataroot, 'train_align_box_landmark.csv')
         self.face_bboxes = {}
         # if os.path.exists(self.file_face_bboxes):
         #     with open(self.file_face_bboxes, encoding='utf-8-sig') as f:
@@ -129,12 +138,12 @@ class AlignedDataset(BaseDataset):
                 for row in csv.reader(f, skipinitialspace=True):
                     self.face_bboxes[row[0]] = row[1:]
         
-        # self.AB_paths = clean_dataset(self.AB_paths, self.face_bboxes)
+        self.AB_paths = clean_dataset(self.AB_paths, self.face_bboxes)
         print("train dataset path: {}, train dataset size: {}".format(self.dir_AB, len(self.AB_paths)))
         
         # self.dir_M = os.path.join(opt.dataroot, 'mask')
         # servers
-        self.train_shape = (640, 512)
+        self.train_shape = (256, 192)   # (256, 192)   # (288, 224)   # (256, 196)   # (256, 208)    # (640, 512)
         # mobile
         # self.train_shape = (480, 384)
         self.transform_params_AB = transforms.Compose([
@@ -146,6 +155,10 @@ class AlignedDataset(BaseDataset):
             transforms.Resize([self.train_shape[0], self.train_shape[1]]),
             transforms.ToTensor(),
         ])
+
+        self.frontal_files = os.listdir("/data/liudawei/dataset/SkinRetouch/train_align_ratio/0")
+        self.profile_files = os.listdir("/data/liudawei/dataset/SkinRetouch/train_align_ratio/75")
+        self.full_profile_files = os.listdir("/data/liudawei/dataset/SkinRetouch/train_align_ratio/90")
 
     def augment_data(self, AB_path):
         AB_dir, AB_name = os.path.split(AB_path)
@@ -548,6 +561,204 @@ class AlignedDataset(BaseDataset):
     #     img = cv2.resize(img, (w//3, h//3), interpolation=cv2.INTER_NEAREST)
     #     img = cv2.resize(img, (w, h), interpolation=cv2.INTER_NEAREST)
     #     return img
+
+    # def ffhq_face_alignment(self, landmarks, bboxes, pad_min=0, pad_max=0):
+    #     # Calculate auxiliary vectors.
+    #     eye_left     = landmarks[0]
+    #     eye_right    = landmarks[1]
+    #     eye_avg      = (eye_left + eye_right) * 0.5
+    #     eye_to_eye   = eye_right - eye_left
+    #     mouth_left   = landmarks[3]
+    #     mouth_right  = landmarks[4]
+    #     mouth_avg    = (mouth_left + mouth_right) * 0.5
+    #     eye_to_mouth = mouth_avg - eye_avg
+    #     # Choose oriented crop rectangle.
+    #     x = eye_to_eye - np.flipud(eye_to_mouth) * [-1, 1]
+    #     x /= np.hypot(*x)
+
+    #     # 支持 pad_min == pad_max 的固定 ratio 用法（之前用 random.choice + range 会
+    #     # 在两者相等时抛 IndexError: Cannot choose from an empty sequence）
+    #     assert pad_min <= pad_max, f"pad_min ({pad_min}) must be <= pad_max ({pad_max})"
+    #     ratio = random.randint(pad_min, pad_max) / 100.0
+    #     if np.hypot(*eye_to_eye) * 2.0 >= np.hypot(*eye_to_mouth) * 1.8:
+    #         x *= np.hypot(*eye_to_eye) * 2.0 * 0.7 * ratio
+    #     else:
+    #         x *= np.hypot(*eye_to_mouth) * 1.8 * 0.75 * ratio
+            
+    #     y = np.flipud(x) * [-1, 1] * (1.36 * ratio)    # (1.23 * ratio)
+    #     c = eye_avg + eye_to_mouth * 0.1
+    #     c[0] = (bboxes[0, 0] + bboxes[0, 2]) / 2
+
+    #     quad = np.stack([c - x - y, c - x + y, c + x + y, c + x - y])
+    #     return quad
+
+    # def ffhq_face_alignment(self, landmarks, bboxes, pad_min=0, pad_max=0):
+    #     left_eye_contour = list(range(60, 68))
+    #     right_eye_contour = list(range(68, 76))
+    #     nose_indices = [51, 52, 53, 54]
+
+    #     left_eye_center = (landmarks[60] + landmarks[64]) * 0.5
+    #     right_eye_center = (landmarks[68] + landmarks[72]) * 0.5
+    #     nose_center = np.median(
+    #         landmarks[nose_indices],
+    #         axis=0,
+    #     )
+
+    #     left, right, nose = (np.asarray(v, dtype=np.float32) for v in (left_eye_center, right_eye_center, nose_center))
+    #     if any(v.shape != (2,) or not np.isfinite(v).all() for v in (left, right, nose)):
+    #         return self.previous_quad, {"valid": False}
+        
+    #     eye_avg = (left + right) * 0.5
+    #     eye_to_eye, eye_to_nose = right - left, nose - eye_avg
+    #     eye_distance, nose_distance = float(np.linalg.norm(eye_to_eye)), float(np.linalg.norm(eye_to_nose))
+    #     if eye_distance < 1e-6:
+    #         return self.previous_quad, {"valid": False}
+        
+    #     x_direction = eye_to_eye / eye_distance
+    #     raw_scale = max(self.eye_scale_factor * eye_distance, self.nose_scale_factor * nose_distance)
+        
+    #     raw_angle = float(np.arctan2(x_direction[1], x_direction[0]))
+        
+    #     raw_x = raw_scale * np.array([np.cos(raw_angle), np.sin(raw_angle)], dtype=np.float32)
+    #     raw_y = np.array([-raw_x[1], raw_x[0]], dtype=np.float32)
+    #     raw_center = eye_avg + 0.2 * raw_y
+    #     quality = float(np.clip(quality, 0.0, 1.0))
+    #     center_x = raw_center[0]
+    #     center_y = raw_center[1]
+    #     scale = np.log(raw_scale)
+    #     angle = raw_angle
+    #     x = scale * np.array([np.cos(angle), np.sin(angle)], dtype=np.float32)
+    #     y = np.array([-x[1], x[0]], dtype=np.float32) * 1.25
+    #     anchor = np.array([center_x, center_y], dtype=np.float32) - 0.2 * y
+    #     # eye bags
+    #     # quad = np.stack([anchor - x - y * 0.4, anchor - x + y * 0.8,
+    #     #                  anchor + x + y * 0.8, anchor + x - y * 0.4]).astype(np.float32)
+
+    #     # 256 x 208
+    #     # quad = np.stack([anchor - x * 1.015 - y * 0.825, anchor - x * 1.015 + y * 1.175,
+    #     #                  anchor + x * 1.015 + y * 1.175, anchor + x * 1.015 - y * 0.825]).astype(np.float32)
+
+    #     # 
+    #     quad = np.stack([anchor - x * 1.094 - y * 0.825, anchor - x * 1.094 + y * 1.175,
+    #                              anchor + x * 1.094 + y * 1.175, anchor + x * 1.094 - y * 0.825]).astype(np.float32)
+    #     self.previous_quad = quad.copy()
+
+    #     return quad
+
+
+    def ffhq_face_alignment(self, landmarks, bboxes=None, pad_min=0, pad_max=0, eye_scale_factor=1.5, nose_scale_factor=1.7):
+        # WFLW 98-point indices. Use LISTS (not tuples): landmarks[[60, 64]]
+        # selects rows 60 and 64; landmarks[(60, 64)] would be element indexing
+        # landmarks[60, 64] and crash on axis-1 (only 2 columns: x, y).
+        left_eye_corner_indices = [60, 64]
+        right_eye_corner_indices = [68, 72]
+        nose_indices = [55, 56, 57, 58, 59]
+
+        left_eye = landmarks[left_eye_corner_indices].mean(axis=0)
+        right_eye = landmarks[right_eye_corner_indices].mean(axis=0)
+        nose = np.median(landmarks[nose_indices], axis=0)
+        
+        eye_average = (left_eye + right_eye) * 0.5
+        eye_to_eye = right_eye - left_eye
+        eye_to_nose = nose - eye_average
+        eye_distance = float(np.linalg.norm(eye_to_eye))
+        nose_distance = float(np.linalg.norm(eye_to_nose))
+        if eye_distance < 1e-6:
+            return None
+
+        ratio = random.randint(pad_min, pad_max) / 100.0
+        scale = max(
+            eye_scale_factor * eye_distance,
+            nose_scale_factor * nose_distance,
+        ) * ratio
+        angle = float(np.arctan2(eye_to_eye[1], eye_to_eye[0]))
+        center = eye_average + 0.3 * eye_to_nose
+
+        x_axis = scale * np.array([np.cos(angle), np.sin(angle)], dtype=np.float32)
+        # if random.random() > 0.5:
+        #     y_scale = 1.33  # 1.33   # 1.2857
+        # else:
+        #     y_scale = 1.34  # 1.34   # 1.2858
+        y_scale = random.uniform(1.325, 1.345)
+        y_axis = np.array([-x_axis[1], x_axis[0]], dtype=np.float32) * y_scale
+        anchor = center.astype(np.float32) + 0.1 * y_axis
+        quad = np.stack(
+            [
+                anchor - x_axis - y_axis,
+                anchor - x_axis + y_axis,
+                anchor + x_axis + y_axis,
+                anchor + x_axis - y_axis,
+            ]
+        ).astype(np.float32)
+        return quad
+
+    def random_color_lab(self, img_bgr, delta_a=0, delta_b=0):
+        # 转换到 Lab
+        lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
+        L, A, B = cv2.split(lab)
+        # 添加偏移
+        A = np.clip(A + delta_a, 0, 255)
+        B = np.clip(B + delta_b, 0, 255)
+        
+        lab_shifted = cv2.merge([L, A, B]).astype(np.uint8)
+        
+        # 转回 BGR
+        img_out = cv2.cvtColor(lab_shifted, cv2.COLOR_LAB2BGR)
+        return img_out
+    
+    def color_jitter_opencv(
+        self,
+        img,
+        brightness=0.2,
+        contrast=0.2,
+        saturation=0.2,
+        hue=0.05
+    ):
+        """
+        img: BGR uint8 image (OpenCV 读入)
+        return: BGR uint8 image
+        """
+
+        assert img.dtype == np.uint8
+        out = img.astype(np.float32)
+
+        # ----------------------
+        # Brightness
+        # ----------------------
+        if brightness > 0:
+            b = random.uniform(-brightness, brightness) * 255
+            out += b
+
+        # ----------------------
+        # Contrast
+        # ----------------------
+        if contrast > 0:
+            c = random.uniform(1 - contrast, 1 + contrast)
+            mean = out.mean(axis=(0, 1), keepdims=True)
+            out = (out - mean) * c + mean
+
+        out = np.clip(out, 0, 255).astype(np.uint8)
+
+        # ----------------------
+        # Saturation & Hue
+        # ----------------------
+        if saturation > 0 or hue > 0:
+            hsv = cv2.cvtColor(out, cv2.COLOR_BGR2HSV).astype(np.float32)
+
+            # Saturation
+            if saturation > 0:
+                s = random.uniform(1 - saturation, 1 + saturation)
+                hsv[..., 1] *= s
+
+            # Hue
+            if hue > 0:
+                h = random.uniform(-hue, hue) * 180
+                hsv[..., 0] = (hsv[..., 0] + h) % 180
+
+            hsv[..., 1:] = np.clip(hsv[..., 1:], 0, 255)
+            out = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR)
+
+        return out
 
     def __getitem__(self, index):
         """Return a data point and its metadata information.

@@ -156,16 +156,16 @@ class RepVGG(nn.Module):
         assert 0 not in self.override_groups_map
         self.use_se = use_se
         self.use_checkpoint = use_checkpoint
-
-        self.in_planes = min(64, int(64 * width_multiplier[0]))
-        self.stage0 = RepVGGBlock(in_channels=3, out_channels=self.in_planes, kernel_size=3, stride=2, padding=1, deploy=self.deploy, use_se=self.use_se)
+        
+        self.in_planes = min(64, int(32 * width_multiplier[0]))
+        self.stage0 = RepVGGBlock(in_channels=3, out_channels=self.in_planes, kernel_size=3, stride=1, padding=1, deploy=self.deploy, use_se=self.use_se)
         self.cur_layer_idx = 1
         self.stage1 = self._make_stage(int(64 * width_multiplier[0]), num_blocks[0], stride=2)
         self.stage2 = self._make_stage(int(128 * width_multiplier[1]), num_blocks[1], stride=2)
         self.stage3 = self._make_stage(int(256 * width_multiplier[2]), num_blocks[2], stride=2)
         self.stage4 = self._make_stage(int(512 * width_multiplier[3]), num_blocks[3], stride=2)
-        self.gap = nn.AdaptiveAvgPool2d(output_size=1)
-        self.linear = nn.Linear(int(512 * width_multiplier[3]), num_classes)
+        # self.gap = nn.AdaptiveAvgPool2d(output_size=1)
+        # self.linear = nn.Linear(int(512 * width_multiplier[3]), num_classes)
 
     def _make_stage(self, planes, num_blocks, stride):
         strides = [stride] + [1]*(num_blocks-1)
@@ -176,25 +176,42 @@ class RepVGG(nn.Module):
                                       stride=stride, padding=1, groups=cur_groups, deploy=self.deploy, use_se=self.use_se))
             self.in_planes = planes
             self.cur_layer_idx += 1
-        return nn.ModuleList(blocks)
+        # return nn.ModuleList(blocks)
+        return nn.Sequential(*blocks)
+
+    # def forward(self, x):
+    #     out = self.stage0(x)
+    #     for stage in (self.stage1, self.stage2, self.stage3, self.stage4):
+    #         for block in stage:
+    #             if self.use_checkpoint:
+    #                 out = checkpoint.checkpoint(block, out)
+    #             else:
+    #                 out = block(out)
+    #     out = self.gap(out)
+    #     out = out.view(out.size(0), -1)
+    #     out = self.linear(out)
+    #     return out
 
     def forward(self, x):
-        out = self.stage0(x)
-        for stage in (self.stage1, self.stage2, self.stage3, self.stage4):
-            for block in stage:
-                if self.use_checkpoint:
-                    out = checkpoint.checkpoint(block, out)
-                else:
-                    out = block(out)
-        out = self.gap(out)
-        out = out.view(out.size(0), -1)
-        out = self.linear(out)
-        return out
+        x0 = self.stage0(x)
+        x1 = self.stage1(x0)
+        x2 = self.stage2(x1)
+        x3 = self.stage3(x2)
+        x4 = self.stage4(x3)
+        return x0, x1, x2, x3, x4
 
 
 optional_groupwise_layers = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26]
 g2_map = {l: 2 for l in optional_groupwise_layers}
 g4_map = {l: 4 for l in optional_groupwise_layers}
+
+def create_RepVGG_A(deploy=False, use_checkpoint=False):
+    return RepVGG(num_blocks=[2, 4, 8, 6], num_classes=1000,
+                  width_multiplier=[1.0, 1.0, 1.0, 0.5], override_groups_map=None, deploy=deploy, use_checkpoint=use_checkpoint)
+
+def create_RepVGG_AM(deploy=False, use_checkpoint=False):
+    return RepVGG(num_blocks=[2, 3, 3, 3], num_classes=1000,
+                  width_multiplier=[1.0, 1.0, 1.0, 0.5], override_groups_map=None, deploy=deploy, use_checkpoint=use_checkpoint)
 
 def create_RepVGG_A0(deploy=False, use_checkpoint=False):
     return RepVGG(num_blocks=[2, 4, 14, 1], num_classes=1000,
@@ -278,7 +295,7 @@ def get_RepVGG_func_by_name(name):
 
 #   Use this for converting a RepVGG model or a bigger model with RepVGG as its component
 #   Use like this
-#   model = create_RepVGG_A0(deploy=False)
+model = create_RepVGG_A0(deploy=False)
 #   train model or load weights
 #   repvgg_model_convert(model, save_path='repvgg_deploy.pth')
 #   If you want to preserve the original model, call with do_copy=True

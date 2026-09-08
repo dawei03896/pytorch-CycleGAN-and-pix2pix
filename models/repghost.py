@@ -3,13 +3,23 @@
 """
 RepGhost: A Hardware-Efficient Ghost Module via Re-parameterization By Chengpeng Chen, Zichao Guo, Haien Zeng, Pengfei Xiong, and Jian Dong.
 https://arxiv.org/abs/2211.06088
+
+Segmentation encoder layout (depth=5, official blocks[9] expansion skipped):
+  features[0]  3 ch     stride /1   (input passthrough)
+  features[1]  stem+blk0 stride /2
+  features[2]  blk1-2   stride /4
+  features[3]  blk3-4   stride /8
+  features[4]  blk5-6   stride /16
+  features[5]  blk7-8   stride /32  (pre-expansion, blocks[9] excluded)
+
+Pretrained weights: /mnt/data/liudawei/ckpt/RepGhostNet/
 """
 import copy
+import os
 import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-
 
 __all__ = [
     'repghostnet_0_5x',
@@ -71,6 +81,32 @@ class SqueezeExcite(nn.Module):
         self.act1 = act_layer(inplace=True)
         self.conv_expand = nn.Conv2d(reduced_chs, in_chs, 1, bias=True)
 
+        self.apply(self.weights_init(init_type='xavier'))
+
+    def weights_init(self, init_type='kaiming', gain=0.02):
+        def init_func(m):
+            classname = m.__class__.__name__
+            if hasattr(m, 'weight') and (classname.find('Conv') != -1
+                                        or classname.find('Linear') != -1):
+
+                if init_type == 'normal':
+                    nn.init.normal_(m.weight.data, 0.0, gain)
+                elif init_type == 'xavier':
+                    nn.init.xavier_normal_(m.weight.data, gain=gain)
+                elif init_type == 'kaiming':
+                    nn.init.kaiming_normal_(m.weight.data, a=0, mode='fan_in')
+                elif init_type == 'orthogonal':
+                    nn.init.orthogonal_(m.weight.data, gain=gain)
+
+                if hasattr(m, 'bias') and m.bias is not None:
+                    nn.init.constant_(m.bias.data, 0.0)
+
+            elif classname.find('BatchNorm2d') != -1:
+                nn.init.normal_(m.weight.data, 1.0, gain)
+                nn.init.constant_(m.bias.data, 0.0)
+
+        return init_func
+
     def forward(self, x):
         x_se = self.avg_pool(x)
         x_se = self.conv_reduce(x_se)
@@ -88,6 +124,32 @@ class ConvBnAct(nn.Module):
         )
         self.bn1 = nn.BatchNorm2d(out_chs)
         self.act1 = act_layer(inplace=True)
+
+        self.apply(self.weights_init(init_type='xavier'))
+
+    def weights_init(self, init_type='kaiming', gain=0.02):
+        def init_func(m):
+            classname = m.__class__.__name__
+            if hasattr(m, 'weight') and (classname.find('Conv') != -1
+                                        or classname.find('Linear') != -1):
+
+                if init_type == 'normal':
+                    nn.init.normal_(m.weight.data, 0.0, gain)
+                elif init_type == 'xavier':
+                    nn.init.xavier_normal_(m.weight.data, gain=gain)
+                elif init_type == 'kaiming':
+                    nn.init.kaiming_normal_(m.weight.data, a=0, mode='fan_in')
+                elif init_type == 'orthogonal':
+                    nn.init.orthogonal_(m.weight.data, gain=gain)
+
+                if hasattr(m, 'bias') and m.bias is not None:
+                    nn.init.constant_(m.bias.data, 0.0)
+
+            elif classname.find('BatchNorm2d') != -1:
+                nn.init.normal_(m.weight.data, 1.0, gain)
+                nn.init.constant_(m.bias.data, 0.0)
+
+        return init_func
 
     def forward(self, x):
         x = self.conv(x)
@@ -143,6 +205,32 @@ class RepGhostModule(nn.Module):
             self.relu = nn.ReLU(inplace=False)
         else:
             self.relu = nn.Sequential()
+
+        self.apply(self.weights_init(init_type='xavier'))
+
+    def weights_init(self, init_type='kaiming', gain=0.02):
+        def init_func(m):
+            classname = m.__class__.__name__
+            if hasattr(m, 'weight') and (classname.find('Conv') != -1
+                                        or classname.find('Linear') != -1):
+
+                if init_type == 'normal':
+                    nn.init.normal_(m.weight.data, 0.0, gain)
+                elif init_type == 'xavier':
+                    nn.init.xavier_normal_(m.weight.data, gain=gain)
+                elif init_type == 'kaiming':
+                    nn.init.kaiming_normal_(m.weight.data, a=0, mode='fan_in')
+                elif init_type == 'orthogonal':
+                    nn.init.orthogonal_(m.weight.data, gain=gain)
+
+                if hasattr(m, 'bias') and m.bias is not None:
+                    nn.init.constant_(m.bias.data, 0.0)
+
+            elif classname.find('BatchNorm2d') != -1:
+                nn.init.normal_(m.weight.data, 1.0, gain)
+                nn.init.constant_(m.bias.data, 0.0)
+
+        return init_func
 
     def forward(self, x):
         x1 = self.primary_conv(x)
@@ -297,6 +385,32 @@ class RepGhostBottleneck(nn.Module):
                 nn.BatchNorm2d(out_chs),
             )
 
+        self.apply(self.weights_init(init_type='xavier'))
+
+    def weights_init(self, init_type='kaiming', gain=0.02):
+        def init_func(m):
+            classname = m.__class__.__name__
+            if hasattr(m, 'weight') and (classname.find('Conv') != -1
+                                        or classname.find('Linear') != -1):
+
+                if init_type == 'normal':
+                    nn.init.normal_(m.weight.data, 0.0, gain)
+                elif init_type == 'xavier':
+                    nn.init.xavier_normal_(m.weight.data, gain=gain)
+                elif init_type == 'kaiming':
+                    nn.init.kaiming_normal_(m.weight.data, a=0, mode='fan_in')
+                elif init_type == 'orthogonal':
+                    nn.init.orthogonal_(m.weight.data, gain=gain)
+
+                if hasattr(m, 'bias') and m.bias is not None:
+                    nn.init.constant_(m.bias.data, 0.0)
+
+            elif classname.find('BatchNorm2d') != -1:
+                nn.init.normal_(m.weight.data, 1.0, gain)
+                nn.init.constant_(m.bias.data, 0.0)
+
+        return init_func
+
     def forward(self, x):
         residual = x
 
@@ -325,6 +439,7 @@ class RepGhostNet(nn.Module):
     def __init__(
         self,
         cfgs,
+        out_channels,
         num_classes=1000,
         width=1.0,
         dropout=0.2,
@@ -333,12 +448,22 @@ class RepGhostNet(nn.Module):
         reparam_bn=True,
         reparam_identity=False,
         deploy=False,
-    ):
+        depth=5,
+        return_x32=False
+    ) -> None:
         super(RepGhostNet, self).__init__()
+        # super().__init__()
+
         # setting of inverted residual blocks
         self.cfgs = cfgs
         self.dropout = dropout
         self.num_classes = num_classes
+        # The default segmentation interface ends at /16.  Construct /32 only
+        # when it is explicitly requested so it cannot become unused in DDP.
+        self.return_x32 = return_x32
+        self._depth = min(depth, 5 if return_x32 else 4)
+        self._in_channels = 3
+        self._out_channels = out_channels
 
         # building first layer
         output_channel = _make_divisible(16 * width, 4)
@@ -373,54 +498,85 @@ class RepGhostNet(nn.Module):
                 input_channel = output_channel
             stages.append(nn.Sequential(*layers))
 
-        output_channel = _make_divisible(exp_size * width * 2, 4)
-        stages.append(
-            nn.Sequential(
-                ConvBnAct(input_channel, output_channel, 1),
-            ),
-        )
-        input_channel = output_channel
+        # Classification expansion (official blocks[9]) is unused for segmentation —
+        # never register it, otherwise DDP fails with unused parameters.
+        # Also drop backbone stages deeper than ``depth`` so truncated encoders
+        # do not leave trainable but never-forwarded blocks.
+        # stage depth → last blocks index: 1→0, 2→2, 3→4, 4→6, 5→8
+        if depth < 1 or depth > 5:
+            raise ValueError(f"RepGhostNet depth must be in [1, 5], got {depth}")
+        last_block = {1: 0, 2: 2, 3: 4, 4: 6, 5: 8}[self._depth]
+        self.blocks = nn.Sequential(*stages[: last_block + 1])
 
-        self.blocks = nn.Sequential(*stages)
+    def get_stages(self):
+        """Map RepGhostNet blocks to /1~/16, optionally including /32.
 
-        # building last several layers
-        output_channel = 1280
-        self.global_pool = nn.AdaptiveAvgPool2d((1, 1))
-        self.conv_head = nn.Conv2d(
-            input_channel, output_channel, 1, 1, 0, bias=True,
-        )
-        self.act2 = nn.ReLU(inplace=True)
-        self.classifier = nn.Linear(output_channel, num_classes)
+        Blocks beyond the requested output depth (and the classification
+        expansion) are not built.
+        """
+        stages = [
+            nn.Identity(),
+            nn.Sequential(self.conv_stem, self.bn1, self.act1, self.blocks[0]),
+        ]
+        if self._depth >= 2:
+            stages.append(nn.Sequential(self.blocks[1], self.blocks[2]))
+        if self._depth >= 3:
+            stages.append(nn.Sequential(self.blocks[3], self.blocks[4]))
+        if self._depth >= 4:
+            stages.append(nn.Sequential(self.blocks[5], self.blocks[6]))
+        if self._depth >= 5:
+            stages.append(nn.Sequential(self.blocks[7], self.blocks[8]))
+        return stages
 
     def forward(self, x):
+        stages = self.get_stages()
         features = []
+        for i in range(self._depth + 1):
+            x = stages[i](x)
+            features.append(x)
+        return features
 
-        x = self.conv_stem(x)
-        x = self.bn1(x)
-        x = self.act1(x)
-        # x = self.blocks(x)
+    def load_state_dict(self, state_dict, strict=False, **kwargs):
+        """Load official RepGhostNet checkpoints; drop classification head keys."""
+        if isinstance(state_dict, dict) and "state_dict" in state_dict:
+            state_dict = state_dict["state_dict"]
+        sd = {
+            k.replace("module.", "", 1): v
+            for k, v in state_dict.items()
+        }
+        enc_sd = {
+            k[len("encoder."):]: v for k, v in sd.items() if k.startswith("encoder.")
+        }
+        if enc_sd:
+            sd = enc_sd
 
-        x = self.blocks[0](x)       # 224
-        features.append(x)
-        x = self.blocks[1](x)       # 112
-        x = self.blocks[2](x)       # 112
-        features.append(x)
-        x = self.blocks[3](x)       # 56
-        x = self.blocks[4](x)       # 56
-        features.append(x)
-        x = self.blocks[5](x)       # 28
-        x = self.blocks[6](x)       # 28
-        features.append(x)
-        
-        import pdb;pdb.set_trace()
-        x = self.global_pool(x)
-        x = self.conv_head(x)
-        x = self.act2(x)
-        x = x.view(x.size(0), -1)
-        if self.dropout > 0.0:
-            x = F.dropout(x, p=self.dropout, training=self.training)
-        x = self.classifier(x)
-        return x
+        drop_prefixes = ("conv_head.", "classifier.", "head.")
+        model_sd = self.state_dict()
+        filtered = {
+            k: v for k, v in sd.items()
+            if k in model_sd
+            and model_sd[k].shape == v.shape
+            and not k.startswith(drop_prefixes)
+        }
+        return super().load_state_dict(filtered, strict=False)
+
+    def set_in_channels(self, in_channels, pretrained=True):
+        """Change first convolution channels"""
+        if in_channels == 3:
+            return
+
+        # self._in_channels = in_channels
+        # self._out_channels = tuple([in_channels] + list(self._out_channels)[1:])
+        # utils.patch_first_conv(
+        #     model=self.stage0.rbr_conv,
+        #     new_in_channels=in_channels,
+        #     pretrained=pretrained,
+        # )
+        # utils.patch_first_conv(
+        #     model=self.stage0.rbr_scale,
+        #     new_in_channels=in_channels,
+        #     pretrained=pretrained,
+        # )
 
     def convert_to_deploy(self):
         repghost_model_convert(self, do_copy=False)
@@ -444,36 +600,7 @@ def repghostnet(enable_se=True, **kwargs):
     """
     Constructs a RepGhostNet model
     """
-    cfgs = [
-        # k, t, c, SE, s
-        # stage1
-        [[3, 8, 16, 0, 1]],
-        # stage2
-        [[3, 24, 24, 0, 2]],
-        [[3, 36, 24, 0, 1]],
-        # stage3
-        [[5, 36, 40, 0.25 if enable_se else 0, 2]],
-        [[5, 60, 40, 0.25 if enable_se else 0, 1]],
-        # stage4
-        [[3, 120, 80, 0, 2]],
-        [
-            [3, 100, 80, 0, 1],
-            [3, 120, 80, 0, 1],
-            [3, 120, 80, 0, 1],
-            [3, 240, 112, 0.25 if enable_se else 0, 1],
-            [3, 336, 112, 0.25 if enable_se else 0, 1],
-        ],
-        # stage5
-        # [[5, 336, 160, 0.25 if enable_se else 0, 2]],
-        # [
-        #     [5, 480, 160, 0, 1],
-        #     [5, 480, 160, 0.25 if enable_se else 0, 1],
-        #     [5, 480, 160, 0, 1],
-        #     [5, 480, 160, 0.25 if enable_se else 0, 1],
-        # ],
-    ]
-
-    return RepGhostNet(cfgs, **kwargs)
+    return RepGhostNet(_get_repghost_cfgs(enable_se), **kwargs)
 
 
 def repghostnet_0_5x(**kwargs):
@@ -520,17 +647,120 @@ def repghostnet_2_0x(**kwargs):
     return repghostnet(width=2.0, **kwargs)
 
 
-if __name__ == "__main__":
-    # model = repghostnet_norep_0_5x().eval()
-    model = repghostnet_0_8x().eval()
-    print(model)
-    input = torch.randn(1, 3, 224, 224)
-    y = model(input)
-    # print(y.size())
+# if __name__ == "__main__":
+#     model = repghostnet_norep_0_5x().eval()
+#     print(model)
+#     input = torch.randn(1, 3, 224, 224)
+#     # y = model(input)
+#     # print(y.size())
 
-    # import sys
+#     import sys
 
-    # sys.path.append("../")
-    # from tools import cal_flops_params
+#     sys.path.append("../")
+#     from tools import cal_flops_params
 
-    flops, params = cal_flops_params(model, input_size=input.shape)
+#     flops, params = cal_flops_params(model, input_size=input.shape)
+
+enable_se = False
+
+_CKPT_DIR = "/mnt/data/liudawei/ckpt/RepGhostNet"
+_IMAGENET_NORM = {
+    "mean": [0.485, 0.456, 0.406],
+    "std": [0.229, 0.224, 0.225],
+    "input_space": "RGB",
+    "input_range": [0, 1],
+}
+
+
+def _get_repghost_cfgs(enable_se=True):
+    """Official RepGhostNet block config (https://github.com/ChengpengChen/RepGhost)."""
+    return [
+        [[3, 8, 16, 0, 1]],
+        [[3, 24, 24, 0, 2]],
+        [[3, 36, 24, 0, 1]],
+        [[5, 36, 40, 0.25 if enable_se else 0, 2]],
+        [[5, 60, 40, 0.25 if enable_se else 0, 1]],
+        [[3, 120, 80, 0, 2]],
+        [
+            [3, 100, 80, 0, 1],
+            [3, 120, 80, 0, 1],
+            [3, 120, 80, 0, 1],
+            # [3, 240, 112, 0.25 if enable_se else 0, 1],
+            # [3, 336, 112, 0.25 if enable_se else 0, 1],
+        ],
+        [[5, 336, 160, 0.25 if enable_se else 0, 2]],
+        [
+            [5, 480, 160, 0, 1],
+            [5, 480, 160, 0.25 if enable_se else 0, 1],
+            [5, 480, 160, 0, 1],
+            [5, 480, 160, 0.25 if enable_se else 0, 1],
+        ],
+    ]
+
+
+'''
+return {
+    0.5:  (3, 8,  12, 20, 40,  80),
+    0.58: (3, 12, 16, 24, 48,  92),
+    0.65: (3, 12, 16, 28, 52, 104),
+    0.8:  (3, 12, 20, 32, 64, 128),
+    1.0:  (3, 16, 24, 40, 80, 160),
+    1.11: (3, 16, 28, 44, 88, 176),
+    1.2:  (3, 20, 28, 48, 96, 192),
+    1.3:  (3, 20, 32, 52, 104, 208),
+    1.5:  (3, 24, 36, 60, 120, 240),
+    2.0:  (3, 32, 48, 80, 160, 320),
+}[width]
+'''
+
+def _seg_out_channels(width):
+    """Per-stage channel counts for segmentation (blocks[9] expansion excluded)."""
+    return {
+        0.5: (3, 8, 12, 20, 40, 80),
+        0.58: (3, 12, 16, 24, 48, 92),
+        0.65: (3, 12, 16, 28, 52, 104),
+        0.8: (3, 12, 20, 32, 64, 128),
+        # 1.0: (3, 16, 24, 40, 112, 160),
+        1.0: (3, 16, 24, 40, 80, 160),
+        # 1.11: (3, 16, 28, 44, 124, 176),
+        1.11: (3, 16, 28, 44, 88, 176),
+        1.2: (3, 20, 28, 48, 96, 192),
+        1.3: (3, 20, 32, 52, 104, 208),
+        # 1.5: (3, 24, 36, 60, 168, 240),
+        1.5: (3, 24, 36, 60, 120, 240),
+        2.0: (3, 32, 48, 80, 160, 320),
+    }[width]
+
+
+def _build_repghost_encoder_entry(name, width, ckpt_filename=None):
+    settings = {"imagenet": dict(_IMAGENET_NORM)}
+    if ckpt_filename is not None:
+        settings["imagenet"]["url"] = os.path.join(_CKPT_DIR, ckpt_filename)
+    return {
+        "encoder": RepGhostNet,
+        "pretrained_settings": settings,
+        "params": {
+            "cfgs": _get_repghost_cfgs(enable_se),
+            "out_channels": _seg_out_channels(width),
+            "width": width,
+        },
+    }
+
+
+_REPGHOST_VARIANTS = {
+    "repghostnet_0_5x": (0.5, "repghostnet_0_5x_43M_66.95.pth"),
+    "repghostnet_0_58x": (0.58, "repghostnet_0_58x_60M_68.94.pth"),
+    "repghostnet_0_65x": (0.65, None),
+    "repghostnet_0_8x": (0.8, "repghostnet_0_8x_96M_72.24.pth"),
+    "repghostnet_1_0x": (1.0, "repghostnet_1_0x_142M_74.22.pth"),
+    "repghostnet_1_11x": (1.11, "repghostnet_1_11x_170M_75.07.pth"),
+    "repghostnet_1_2x": (1.2, None),
+    "repghostnet_1_3x": (1.3, "repghostnet_1_3x_231M_76.37.pth"),
+    "repghostnet_1_5x": (1.5, "repghostnet_1_5x_301M_77.45.pth"),
+    "repghostnet_2_0x": (2.0, "repghostnet_2_0x_516M_78.81.pth"),
+}
+
+repghostnet_encoders = {
+    name: _build_repghost_encoder_entry(name, width, ckpt)
+    for name, (width, ckpt) in _REPGHOST_VARIANTS.items()
+}

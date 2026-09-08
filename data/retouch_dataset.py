@@ -31,33 +31,32 @@ def is_image_file(filename):
 def make_dataset(dir, max_dataset_size=float("inf")):
     images = []
 
-    negativate_images = os.listdir('/mnt/liudawei/dataset/Retouching/train_data/train_align_negativate')
-    negativate_count = 0
+    disable_images = []
+    for filename in os.listdir('/mnt/liudawei/dataset/Wrinkles_Removal/align_data/Disable'):
+        filename_pre, filename_post = os.path.splitext(filename)
+        filename = filename_pre + str("_wrinkle.jpg")
+        disable_images.append(filename)
+    
+    disable_images_2 = []
+    for filename in os.listdir('/mnt/liudawei/dataset/Wrinkles_Removal/align_data/Disable2'):
+        filename_pre, filename_post = os.path.splitext(filename)
+        filename = filename_pre + str("_wrinkle.jpg")
+        disable_images_2.append(filename)
+
     for root, _, fnames in sorted(os.walk(dir)):
         if len(fnames) <= 0:
             continue
         
         for fname in fnames:
             if is_image_file(fname):
-                filename2 = copy.deepcopy(fname)
-                if "_ance" in fname:
-                    filename2 = fname.replace("_ance", "")
-                elif "_freckle" in fname:
-                    filename2 = fname.replace("_freckle", "")
-                elif "_naevus" in fname:
-                    filename2 = fname.replace("_naevus", "")
-                else:
-                    pass
+                if '_naevus' in fname or '_freckle' in fname:
+                    continue
                 
-                if filename2 in negativate_images:
-                    negativate_count += 1
+                if fname in disable_images or fname in disable_images_2:
                     continue
 
-                # if '_naevus' in fname:
+                # if 'CelebAHQ_' in fname:
                 #     continue
-
-                if 'Baidu_' in fname:
-                    continue
 
                 # if '_04.jpg' in fname or '_16.jpg' in fname or '_22.jpg' in fname:
                 #     continue
@@ -67,7 +66,7 @@ def make_dataset(dir, max_dataset_size=float("inf")):
 
                 path = os.path.join(root, fname)
                 images.append(path)
-    print("negativate_count: {}".format(negativate_count))
+    
     return images[:min(max_dataset_size, len(images))]
 
 
@@ -124,11 +123,11 @@ class AlignedDataset(BaseDataset):
 
         self.dir_AB = os.path.join(opt.dataroot, opt.phase)  # get the image directory
         self.AB_paths = sorted(make_dataset(self.dir_AB, opt.max_dataset_size))  # get image paths
-        print("train dataset path: {}, train dataset size: {}".format(self.dir_AB, len(self.AB_paths)))
+        # print("train dataset path: {}, train dataset size: {}".format(self.dir_AB, len(self.AB_paths)))
         # assert(self.opt.load_size >= self.opt.crop_size)   # crop_size should be smaller than the size of loaded image
         self.input_nc = opt.output_nc if opt.direction == 'BtoA' else opt.input_nc
         self.output_nc = opt.input_nc if opt.direction == 'BtoA' else opt.output_nc
-        self.file_face_bboxes = os.path.join(opt.dataroot, 'train_align_face_boxes.csv')  # os.path.join(opt.dataroot, 'face_bboxes_ffhq_all.csv')
+        self.file_face_bboxes = os.path.join(opt.dataroot, 'train_align_eyebags_wrinkle_retouch_png_6_upgrade_baidu.csv')  # os.path.join(opt.dataroot, 'face_bboxes_ffhq_all.csv')
         self.face_bboxes = {}
         # if os.path.exists(self.file_face_bboxes):
         #     with open(self.file_face_bboxes, encoding='utf-8-sig') as f:
@@ -138,8 +137,12 @@ class AlignedDataset(BaseDataset):
         if os.path.exists(self.file_face_bboxes):
             with open(self.file_face_bboxes, encoding='utf-8-sig') as f:
                 for row in csv.reader(f, skipinitialspace=True):
-                    if os.path.exists(os.path.join(self.dir_AB, row[0])):
-                        self.face_bboxes[row[0]] = row[1:]
+                    # if "_ance" in row[0] or "_freckle" in row[0]:
+                    #     row[0] = row[0].replace(".jpg", ".png")
+                    if not os.path.exists(os.path.join(self.dir_AB, row[0])):
+                        continue
+
+                    self.face_bboxes[row[0]] = [float(row[1]), float(row[2]), float(row[3]), float(row[4])]
         
         # self.AB_paths = clean_dataset(self.AB_paths, self.face_bboxes)
         print("train dataset path: {}, train dataset size: {}".format(self.dir_AB, len(self.AB_paths)))
@@ -561,35 +564,134 @@ class AlignedDataset(BaseDataset):
     #     img = cv2.resize(img, (w, h), interpolation=cv2.INTER_NEAREST)
     #     return img
 
-    def generate_acne_mask(self, image):
-        image_G = cv2.GaussianBlur(image, (21, 21), 5)
-        # target = image_one.astype(np.float32) + image_G.astype(np.float32)
-        target = (1 - image.astype(np.float32) / (1 + image_G.astype(np.float32))) * 255
-        target = np.clip(target, 0.0, 255.0)
-        target = np.max(target, axis=2)
-        target = np.expand_dims(target, 2).repeat(3, axis=2)
-        return target
-    
-    def cv2tensor_transform_AB(self, image):
-        image = cv2.resize(image, (self.train_shape[1], self.train_shape[0]), interpolation=cv2.INTER_LINEAR)
-        mean = np.array([0.5, 0.5, 0.5], dtype=np.float32)
-        std = np.array([0.5, 0.5, 0.5], dtype=np.float32)
-        image = (image.astype(np.float32) / 255.0)
-        image = (image - mean) / std
-        image = image.transpose((2, 0, 1))
-        # image = np.expand_dims(image, axis=0)
-        return torch.from_numpy(image)
-    
-    def cv2tensor_transform_base(self, image):
-        image = cv2.resize(image, (self.train_shape[1], self.train_shape[0]), interpolation=cv2.INTER_LINEAR)
-        # mean = np.array([0.5, 0.5, 0.5], dtype=np.float32)
-        # std = np.array([0.5, 0.5, 0.5], dtype=np.float32)
-        image = (image.astype(np.float32) / 255.0)
-        # image = (image - mean) / std
-        image = image.transpose((2, 0, 1))
-        # image = np.expand_dims(image, axis=0)
-        return torch.from_numpy(image)
+    def warp_affine_transform(self, image, scale=0.8, angle=5, interp=cv2.INTER_AREA):
+        h, w = image.shape[:2]
 
+        # 构建仿射矩阵
+        center = (w / 2, h / 2)
+        M = cv2.getRotationMatrix2D(center, angle, scale)
+
+        # 计算变换后图像的边界尺寸
+        corners = np.array([
+            [0, 0],
+            [w, 0],
+            [w, h],
+            [0, h]
+        ])
+        ones = np.ones((4, 1))
+        corners = np.hstack([corners, ones])    # [x, y, 1]
+        new_corners = M @ corners.T             # shape: (2, 4)
+        x_coords, y_coords = new_corners[0], new_corners[1]
+        new_w = int(np.ceil(x_coords.max() - x_coords.min()))
+        new_h = int(np.ceil(y_coords.max() - y_coords.min()))
+
+        # 为了避免图像偏移，需要调整 M 的平移量
+        dx = -x_coords.min()
+        dy = -y_coords.min()
+        M[0, 2] += dx
+        M[1, 2] += dy
+
+        warped = cv2.warpAffine(image, M, (new_w, new_h), flags=interp, borderMode=cv2.BORDER_CONSTANT)
+
+        return warped
+    
+    def add_salt_pepper_noise(self, image):
+        noisy = image.copy()
+        h, w = noisy.shape[:2]
+
+        # 添加salt（白点）
+        amount=np.random.uniform(0.005, 0.01)
+        num_noise = int(amount * h * w)
+        coords = [np.random.randint(0, i - 1, num_noise) for i in (h, w)]
+        noisy[coords[0], coords[1]] = 255
+
+        # 添加pepper（黑点）
+        amount=np.random.uniform(0.02, 0.05)
+        num_noise = int(amount * h * w)
+        coords = [np.random.randint(0, i - 1, num_noise) for i in (h, w)]
+        noisy[coords[0], coords[1]] = 0
+
+        return noisy
+
+    def ffhq_face_alignment(self, landmarks, bboxes, pad_min=0, pad_max=0):
+        # Calculate auxiliary vectors.
+        eye_left     = landmarks[0]
+        eye_right    = landmarks[1]
+        eye_avg      = (eye_left + eye_right) * 0.5
+        eye_to_eye   = eye_right - eye_left
+        mouth_left   = landmarks[3]
+        mouth_right  = landmarks[4]
+        mouth_avg    = (mouth_left + mouth_right) * 0.5
+        eye_to_mouth = mouth_avg - eye_avg
+        # Choose oriented crop rectangle.
+        x = eye_to_eye - np.flipud(eye_to_mouth) * [-1, 1]
+        x /= np.hypot(*x)
+        
+        ratio = random.choice(list(np.array(range(pad_min, pad_max, 2)) / 100))
+        if np.hypot(*eye_to_eye) * 2.0 >= np.hypot(*eye_to_mouth) * 1.8:
+            x *= np.hypot(*eye_to_eye) * 2.0 * 0.7 * ratio
+        else:
+            x *= np.hypot(*eye_to_mouth) * 1.8 * 0.75 * ratio
+            
+        y = np.flipud(x) * [-1, 1] * 1.25
+        c = eye_avg + eye_to_mouth * 0.1
+        c[0] = (bboxes[0, 0] + bboxes[0, 2]) / 2
+        quad = np.stack([c - x - y, c - x + y, c + x + y, c + x - y])
+        return quad
+
+    def color_jitter_opencv(
+        self,
+        img,
+        brightness=0.2,
+        contrast=0.2,
+        saturation=0.2,
+        hue=0.05
+    ):
+        """
+        img: BGR uint8 image (OpenCV 读入)
+        return: BGR uint8 image
+        """
+
+        assert img.dtype == np.uint8
+        out = img.astype(np.float32)
+
+        # ----------------------
+        # Brightness
+        # ----------------------
+        if brightness > 0:
+            b = random.uniform(-brightness, brightness) * 255
+            out += b
+
+        # ----------------------
+        # Contrast
+        # ----------------------
+        if contrast > 0:
+            c = random.uniform(1 - contrast, 1 + contrast)
+            mean = out.mean(axis=(0, 1), keepdims=True)
+            out = (out - mean) * c + mean
+
+        out = np.clip(out, 0, 255).astype(np.uint8)
+
+        # ----------------------
+        # Saturation & Hue
+        # ----------------------
+        if saturation > 0 or hue > 0:
+            hsv = cv2.cvtColor(out, cv2.COLOR_BGR2HSV).astype(np.float32)
+
+            # Saturation
+            if saturation > 0:
+                s = random.uniform(1 - saturation, 1 + saturation)
+                hsv[..., 1] *= s
+
+            # Hue
+            if hue > 0:
+                h = random.uniform(-hue, hue) * 180
+                hsv[..., 0] = (hsv[..., 0] + h) % 180
+
+            hsv[..., 1:] = np.clip(hsv[..., 1:], 0, 255)
+            out = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR)
+
+        return out
 
     def __getitem__(self, index):
         """Return a data point and its metadata information.
@@ -609,7 +711,7 @@ class AlignedDataset(BaseDataset):
         AB_name_pre, AB_name_post = os.path.splitext(AB_name)
         if 'CelebAHQ_' in AB_path:
             A_name = AB_name_pre.split('_')[1] + AB_name_post
-        elif 'ID_Photo_V2' in AB_path :
+        elif 'ID_Photo_V2' in AB_path:
             AB_name_pre = AB_name_pre.replace('ID_Photo_V2_', '')
             A_name = str('_').join(AB_name_pre.split('_')[0:-1]) + AB_name_post
         elif 'PR_Photo' in AB_path:
@@ -619,169 +721,185 @@ class AlignedDataset(BaseDataset):
             # A_name = AB_name_pre.split('_')[0] + AB_name_post
             A_name= AB_name
         
-        if random.random() > 1.5:
+        A_name_pre, A_name_post = os.path.splitext(A_name)
+        '''
+        if random.random() > 2:
             AB = Image.open(AB_path).convert('RGB')
             w, h = AB.size
             
-            A_name_pre, A_name_post = os.path.splitext(A_name)
-
             # split AB image into A / B / M
             ratio_mask_2 = ratio_A_2 = 1.0
-            w2 = int(w / 2)
+            w2 = int(w / 3)
             B = AB.crop((0, 0, w2, h))
-            A = AB.crop((w2, 0, w, h))
-            # M = AB.crop((w2 * 2, 0, w, h))
+            A = AB.crop((w2, 0, w2 * 2, h))
+            M = AB.crop((w2 * 2, 0, w, h))
             
             w, h = A.size
 
-            # crop by face bbox
-            face_bbox = self.face_bboxes[A_name]
-            xmin, ymin, xmax, ymax = int(face_bbox[0]), int(face_bbox[1]), int(face_bbox[2]), int(face_bbox[3])
-            face_h, face_w = ymax - ymin, xmax - xmin
-            if face_h / face_w > 1.25:
-                face_w_mod = int(face_h / 1.25)
-                gap = (face_w_mod - face_w)
-                xmin = xmin - gap // 2
-                xmax = xmin + face_w_mod
-            elif face_h / face_w < 1.25:
-                face_h_mod = int(face_w * 1.25)
-                gap = face_h_mod - face_h
-                ymin = ymin - gap // 2
-                ymax = ymin + face_h_mod
-            else:
-                pass
-
-            face_h, face_w = ymax - ymin, xmax - xmin
-            ratio = random.choice(list(np.array(range(90, 120, 2)) / 100))
-            face_w_ext, face_h_ext = int(face_w * ratio), int(face_h * ratio)
-            gap_w, gap_h = face_w_ext - face_w, face_h_ext - face_h
-            xmin = xmin - gap_w // 2
-            xmax = xmin + face_w_ext
-            ymin = ymin - gap_h // 2
-            ymax = ymin + face_h_ext
-            xmin, ymin, xmax, ymax = max(0, int(xmin)), max(0, int(ymin)), min(int(xmax), w - 1), min(int(ymax), h - 1)
-
-            A = A.crop((xmin, ymin, xmax, ymax))
-            B = B.crop((xmin, ymin, xmax, ymax))
-
-            # M = M.crop((xmin, ymin, xmax, ymax))
-            A_cv2 = cv2.cvtColor(np.asarray(A, dtype=np.uint8), cv2.COLOR_RGB2BGR)
-            M_cv2 = self.generate_acne_mask(A_cv2)
-            M = Image.fromarray(cv2.cvtColor(M_cv2.astype(np.uint8), cv2.COLOR_BGR2RGB))
-
-            if random.random() > 0.5:
-                A = cv2.cvtColor(np.asarray(copy.deepcopy(A)), cv2.COLOR_RGB2BGR)
-                B = cv2.cvtColor(np.asarray(copy.deepcopy(B)), cv2.COLOR_RGB2BGR)
-                A_LAB, B_LAB = cv2.cvtColor(A, cv2.COLOR_BGR2LAB), cv2.cvtColor(B, cv2.COLOR_BGR2LAB)
-                ratio = random.choice(list(np.array(range(75, 120, 1)) / 100))
-                A_LAB[:, :, 0] = np.clip(A_LAB[:, :, 0] * ratio, 0, 255)
-                B_LAB[:, :, 0] = np.clip(B_LAB[:, :, 0] * ratio, 0, 255)
-                A = cv2.cvtColor(A_LAB.astype(np.uint8), cv2.COLOR_LAB2BGR)
-                B = cv2.cvtColor(B_LAB.astype(np.uint8), cv2.COLOR_LAB2BGR)
-                A = Image.fromarray(cv2.cvtColor(A.astype(np.uint8), cv2.COLOR_BGR2RGB)) 
-                B = Image.fromarray(cv2.cvtColor(B.astype(np.uint8), cv2.COLOR_BGR2RGB))
-
-            if random.random() > 0.5:
-                A = A.transpose(Image.FLIP_LEFT_RIGHT)
-                B = B.transpose(Image.FLIP_LEFT_RIGHT)
-                M = M.transpose(Image.FLIP_LEFT_RIGHT)
-            
-            # print(AB_path)
-            # A_image = util.tensor2im(A)
-            # B_image = util.tensor2im(B)
-            # A_image.save(os.path.join('/mnt/liudawei/project/pytorch-CycleGAN-and-pix2pix/datasets/retouchs/crop/', AB_name))
-
-            # apply the same transform to both A and B
-            A_t = self.transform_params_AB(A)
-            B_t = self.transform_params_AB(B)
-            A_b = self.transform_params_base(A)
-            M_t = self.transform_params_base(M)
-            # B_Base = self.transform_params_base(B)
-
-            return {'A': A_t, 'B': B_t, 'A_b' : A_b, 'M': M_t, 'A_paths': AB_path, 'B_paths': AB_path, 'ratio_mask': ratio_mask_2, 'ratio_A': ratio_A_2}
+            B = cv2.cvtColor(np.asarray(copy.deepcopy(B)), cv2.COLOR_RGB2BGR)
+            A = cv2.cvtColor(np.asarray(copy.deepcopy(A)), cv2.COLOR_RGB2BGR)
+            M = cv2.cvtColor(np.asarray(copy.deepcopy(M)), cv2.COLOR_RGB2BGR)
         else:
             AB = cv2.imread(AB_path, cv2.IMREAD_COLOR)
-            # if random.random() > 0.5:
-            #     AB = cv2.cvtColor(AB, cv2.COLOR_BGR2RGB)
-
             h, w = AB.shape[:2]
-            
-            A_name_pre, A_name_post = os.path.splitext(A_name)
 
             # split AB image into A / B / M
             ratio_mask_2 = ratio_A_2 = 1.0
-            w2 = int(w / 2)
-            B = AB[:, 0: w2, :]    # B = AB.crop((0, 0, w2, h))
-            A = AB[:, w2: w, :]    # A = AB.crop((w2, 0, w, h))
-            # M = AB.crop((w2 * 2, 0, w, h))
-            
+            w2 = int(w / 3)
+            B = AB[:, 0: w2, :]
+            A = AB[:, w2: w2 * 2, :]
+            M = AB[:, w2 * 2: w, :]
+
             h, w = A.shape[:2]
+        '''
 
-            # crop by face bbox
-            face_bbox = self.face_bboxes[A_name]
-            xmin, ymin, xmax, ymax = int(face_bbox[0]), int(face_bbox[1]), int(face_bbox[2]), int(face_bbox[3])
-            face_h, face_w = ymax - ymin, xmax - xmin
-            if face_h / face_w > 1.25:
-                face_w_mod = int(face_h / 1.25)
-                gap = (face_w_mod - face_w)
-                xmin = xmin - gap // 2
-                xmax = xmin + face_w_mod
-            elif face_h / face_w < 1.25:
-                face_h_mod = int(face_w * 1.25)
-                gap = face_h_mod - face_h
-                ymin = ymin - gap // 2
-                ymax = ymin + face_h_mod
-            else:
-                pass
+        if random.random() > 0.5:
+            AB = Image.open(AB_path).convert('RGB')
+        else:
+            AB = cv2.imread(AB_path, cv2.IMREAD_COLOR)
+            AB = Image.fromarray(cv2.cvtColor(AB.astype(np.uint8), cv2.COLOR_BGR2RGB))
 
-            face_h, face_w = ymax - ymin, xmax - xmin
-            ratio = random.choice(list(np.array(range(80, 120, 2)) / 100))
-            face_w_ext, face_h_ext = int(face_w * ratio), int(face_h * ratio)
-            gap_w, gap_h = face_w_ext - face_w, face_h_ext - face_h
-            xmin = xmin - gap_w // 2
-            xmax = xmin + face_w_ext
-            ymin = ymin - gap_h // 2
-            ymax = ymin + face_h_ext
-            xmin, ymin, xmax, ymax = max(0, int(xmin)), max(0, int(ymin)), min(int(xmax), w - 1), min(int(ymax), h - 1)
+        AB = cv2.cvtColor(np.asarray(copy.deepcopy(AB)), cv2.COLOR_RGB2BGR)
+        if 0.5 < random.random() < 0.75:
+            AB = self.color_jitter_opencv(AB)
+        elif 0.75 <= random.random() < 1.0:
+            AB = self.color_jitter_opencv(AB, brightness=0.4, contrast=0.15, saturation=0.3)
+        AB = Image.fromarray(cv2.cvtColor(AB.astype(np.uint8), cv2.COLOR_BGR2RGB))  
 
-            A = A[ymin: ymax, xmin: xmax, :]   # A = A.crop((xmin, ymin, xmax, ymax))
-            B = B[ymin: ymax, xmin: xmax, :]   # B = B.crop((xmin, ymin, xmax, ymax))
+        w, h = AB.size
 
-            # M = M.crop((xmin, ymin, xmax, ymax))
-            A_cv2 = A   # cv2.cvtColor(np.asarray(A, dtype=np.uint8), cv2.COLOR_RGB2BGR)
-            M_cv2 = self.generate_acne_mask(A_cv2)
-            # M = Image.fromarray(cv2.cvtColor(M_cv2.astype(np.uint8), cv2.COLOR_BGR2RGB))
-            M = M_cv2
+        # crop by face bbox
+        '''
+        face_bbox = self.face_bboxes[A_name]
+        xmin, ymin, xmax, ymax = int(face_bbox[0]), int(face_bbox[1]), int(face_bbox[2]), int(face_bbox[3])
+        face_h, face_w = ymax - ymin, xmax - xmin
+        if face_h / face_w > 1.25:
+            face_w_mod = int(face_h / 1.25)
+            gap = (face_w_mod - face_w)
+            xmin = xmin - gap // 2
+            xmax = xmin + face_w_mod
+        elif face_h / face_w < 1.25:
+            face_h_mod = int(face_w * 1.25)
+            gap = face_h_mod - face_h
+            ymin = ymin - gap // 2
+            ymax = ymin + face_h_mod
+        else:
+            pass
 
-            if random.random() > 0.5:
-                # A = cv2.cvtColor(np.asarray(copy.deepcopy(A)), cv2.COLOR_RGB2BGR)
-                # B = cv2.cvtColor(np.asarray(copy.deepcopy(B)), cv2.COLOR_RGB2BGR)
-                A_LAB, B_LAB = cv2.cvtColor(A, cv2.COLOR_BGR2LAB), cv2.cvtColor(B, cv2.COLOR_BGR2LAB)
-                ratio = random.choice(list(np.array(range(80, 120, 1)) / 100))
-                A_LAB[:, :, 0] = np.clip(A_LAB[:, :, 0] * ratio, 0, 255)
-                B_LAB[:, :, 0] = np.clip(B_LAB[:, :, 0] * ratio, 0, 255)
-                A = cv2.cvtColor(A_LAB.astype(np.uint8), cv2.COLOR_LAB2BGR)
-                B = cv2.cvtColor(B_LAB.astype(np.uint8), cv2.COLOR_LAB2BGR)
-                # A = Image.fromarray(cv2.cvtColor(A.astype(np.uint8), cv2.COLOR_BGR2RGB)) 
-                # B = Image.fromarray(cv2.cvtColor(B.astype(np.uint8), cv2.COLOR_BGR2RGB))
+        face_h, face_w = ymax - ymin, xmax - xmin
+        ratio = random.choice(list(np.array(range(90, 115, 2)) / 100))
+        face_w_ext, face_h_ext = int(face_w * ratio), int(face_h * ratio)
+        gap_w, gap_h = face_w_ext - face_w, face_h_ext - face_h
+        xmin = max(xmin - gap_w // 2, 0)
+        xmax = min(xmin + face_w_ext, w - 1)
+        ymin = max(0, ymin - gap_h // 2)
+        ymax = min(ymin + face_h_ext, h - 1)
+        
+        A = A[ymin: ymax, xmin: xmax, :]    # A.crop((xmin, ymin, xmax, ymax))
+        B = B[ymin: ymax, xmin: xmax, :]    # B.crop((xmin, ymin, xmax, ymax))
+        M = M[ymin: ymax, xmin: xmax, :]    # M.crop((xmin, ymin, xmax, ymax))
+        '''
 
-            if random.random() > 0.5:
-                A = cv2.flip(A, 1)   # A = A.transpose(Image.FLIP_LEFT_RIGHT)
-                B = cv2.flip(B, 1)   # B = B.transpose(Image.FLIP_LEFT_RIGHT)
-                M = cv2.flip(M, 1)    # M = M.transpose(Image.FLIP_LEFT_RIGHT)
-            
-            # print(AB_path)
-            # A_image = util.tensor2im(A)
-            # B_image = util.tensor2im(B)
-            # A_image.save(os.path.join('/mnt/liudawei/project/pytorch-CycleGAN-and-pix2pix/datasets/retouchs/crop/', AB_name))
+        face_points = self.face_bboxes[A_name]
+        # bbox_xmin, bbox_ymin, bbox_xmax, bbox_ymax = int(float(face_points[0])), \
+        #     int(float(face_points[1])), int(float(face_points[2])), int(float(face_points[3]))
+        
+        face_landmarks = np.array(face_points[4:]).astype(np.int32).reshape(-1, 2)
 
-            # apply the same transform to both A and B
-            A_t = self.cv2tensor_transform_AB(A)        # A_t = self.transform_params_AB(A)
-            B_t = self.cv2tensor_transform_AB(B)        # B_t = self.transform_params_AB(B)
-            A_b = self.cv2tensor_transform_base(A)      # A_b = self.transform_params_base(A)
-            M_t = self.cv2tensor_transform_base(M)      # M_t = self.transform_params_base(M)
+        ratio_mask_2 = ratio_A_2 = 1.0
+        w2 = int(w / 2)
+        B = AB.crop((0, 0, w2, h))
+        A = AB.crop((w2, 0, w, h))
+        A_copy = copy.deepcopy(A)
+        B_copy = copy.deepcopy(B)
+       
+        A = cv2.cvtColor(np.asarray(copy.deepcopy(A)), cv2.COLOR_RGB2BGR)
+        B = cv2.cvtColor(np.asarray(copy.deepcopy(B)), cv2.COLOR_RGB2BGR)
+        A_LAB, B_LAB = cv2.cvtColor(A, cv2.COLOR_BGR2LAB), cv2.cvtColor(B, cv2.COLOR_BGR2LAB)
+        ratio = random.choice(list(np.array(range(80, 120, 1)) / 100))
+        A_LAB[:, :, 0] = np.clip(A_LAB[:, :, 0] * ratio, 0, 255)
+        B_LAB[:, :, 0] = np.clip(B_LAB[:, :, 0] * ratio, 0, 255)
+        A = cv2.cvtColor(A_LAB.astype(np.uint8), cv2.COLOR_LAB2BGR)
+        B = cv2.cvtColor(B_LAB.astype(np.uint8), cv2.COLOR_LAB2BGR)
 
-            return {'A': A_t, 'B': B_t, 'A_b' : A_b, 'M': M_t, 'A_paths': AB_path, 'B_paths': AB_path, 'ratio_mask': ratio_mask_2, 'ratio_A': ratio_A_2}
+        # A = cv2.resize(A, (self.train_shape[1], self.train_shape[0]), interpolation=cv2.INTER_LINEAR)
+        # B = cv2.resize(B, (self.train_shape[1], self.train_shape[0]), interpolation=cv2.INTER_LINEAR)
+        # M = cv2.resize(M, (self.train_shape[1], self.train_shape[0]), interpolation=cv2.INTER_LINEAR)
+
+        # if random.random() > 0.5:
+        #     A_h, A_w = A.shape[:2]
+
+        #     scale = np.random.uniform(0.15, 0.35)
+        #     if 0.0 < random.random() <= 0.25:
+        #         interp=cv2.INTER_AREA
+        #     elif 0.25 < random.random() <= 0.5:
+        #         interp=cv2.INTER_NEAREST
+        #     elif 0.5 < random.random() <= 0.75:
+        #         interp=cv2.INTER_LINEAR
+        #     else:
+        #         interp=cv2.INTER_CUBIC
+
+        #     A = self.warp_affine_transform(A, scale=scale, angle=0, interp=interp)
+        #     A = cv2.resize(A, (A_w, A_h), interpolation=cv2.INTER_LINEAR)
+
+        A = Image.fromarray(cv2.cvtColor(A.astype(np.uint8), cv2.COLOR_BGR2RGB)) 
+        B = Image.fromarray(cv2.cvtColor(B.astype(np.uint8), cv2.COLOR_BGR2RGB))
+        # M = Image.fromarray(cv2.cvtColor(M.astype(np.uint8), cv2.COLOR_BGR2RGB))
+
+        w, h = A.size
+        
+        pad_min, pad_max = 85, 105
+        self.quad = self.ffhq_face_alignment(face_landmarks, pad_min, pad_max)
+        eye_h, eye_w = int(np.sqrt(np.sum((self.quad[0] - self.quad[1])**2))), int(np.sqrt(np.sum((self.quad[0] - self.quad[3])**2)))
+        self.eye_quad = np.array([
+            [0, 0],                     # 左上角
+            [0, eye_h - 1],             # 左下角
+            [eye_w - 1, eye_h - 1],     # 右下角
+            [eye_w - 1, 0]              # 右上角
+        ], dtype=np.float32)
+        
+        matrix = cv2.getAffineTransform(src=self.quad[0:3, :].astype(np.float32), dst=self.eye_quad[0:3, :])
+        
+        A, B = np.array(A), np.array(B)
+        A = cv2.warpAffine(
+            A,
+            matrix,
+            (eye_w, eye_h),
+            None,
+            flags=cv2.INTER_AREA,
+            borderMode=cv2.BORDER_CONSTANT,
+        )
+
+        B = cv2.warpAffine(
+            B,
+            matrix,
+            (eye_w, eye_h),
+            None,
+            flags=cv2.INTER_AREA,
+            borderMode=cv2.BORDER_CONSTANT,
+        )
+
+        M = np.zeros_like(A)
+
+        A = Image.fromarray(A.astype(np.uint8)) 
+        B = Image.fromarray(B.astype(np.uint8))
+        M = Image.fromarray(M)
+
+        if random.random() > 0.5:
+            A = A.transpose(Image.FLIP_LEFT_RIGHT)
+            B = B.transpose(Image.FLIP_LEFT_RIGHT)
+            M = M.transpose(Image.FLIP_LEFT_RIGHT)
+
+
+        # apply the same transform to both A and B
+        A_t = self.transform_params_AB(A)
+        B_t = self.transform_params_AB(B)
+        A_b = self.transform_params_base(A)
+        B_b = self.transform_params_base(B)
+        M_t = self.transform_params_base(M)
+        # B_Base = self.transform_params_base(B)
+
+        return {'A': A_t, 'B': B_t, 'A_b' : A_b, 'B_b' : B_b, 'M': M_t, 'A_paths': AB_path, 'B_paths': AB_path, 'ratio_mask': ratio_mask_2, 'ratio_A': ratio_A_2}
 
     def __len__(self):
         """Return the total number of images in the dataset."""
@@ -802,5 +920,8 @@ class AlignedDataset(BaseDataset):
 #     args = parser.parse_args()
 #     aligndataset = AlignedDataset(args)
     
+# for i in range(1313):
+#     print(i)
+#     bb = aligndataset[i]
 
 

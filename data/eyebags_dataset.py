@@ -7,12 +7,13 @@ import random
 # from torch.utils.data import DataLoader, Dataset
 from data.base_dataset import BaseDataset, get_params, get_transform
 # from base_dataset import BaseDataset, get_params, get_transform
-from PIL import Image, ImageStat
+from PIL import Image, ImageStat, ImageChops
 import csv
 import torchvision.transforms as transforms
 import argparse
 import copy
 import ast
+import albumentations as A
 # from degradation_algo import add_gaussian_noise, add_uniform_noise, add_poisson_noise, add_salt_pepper_noise, jpeg_compression
 # import deprecation
 
@@ -31,20 +32,26 @@ def is_image_file(filename):
 def make_dataset(dir, max_dataset_size=float("inf")):
     images = []
 
-    disable_images = os.listdir('/mnt/liudawei/dataset/DarkCircle/clean_data/EyeDarkBags_Internet/C2')
+    disable_images_1 = os.listdir('/mnt/data/liudawei/dataset/EyebagsRetouch/C2/')
+    disable_images_2 = os.listdir('/mnt/data/liudawei/dataset/EyebagsRetouch/train_align_relight_bad/')
+    disable_images_3 = os.listdir('/mnt/data/liudawei/dataset/EyebagsRetouch/train_align_straylight_error')
+    disable_images = disable_images_2 + disable_images_3
     for root, _, fnames in sorted(os.walk(dir)):
         if len(fnames) <= 0:
             continue
         
         for fname in fnames:
             if is_image_file(fname):
-                if '.png' in fname:
-                    continue
+                # if '.png' in fname:
+                #     continue
                 
                 if fname in disable_images:
                     continue
 
-                # if 'CelebAHQ_' in fname:
+                if 'straylight_' in fname:
+                    continue
+
+                # if 'HMT_' in fname or 'procure_id_' in fname:
                 #     continue
 
                 # if '_04.jpg' in fname or '_16.jpg' in fname or '_22.jpg' in fname:
@@ -73,6 +80,9 @@ def make_dataset_A(dir):
 def clean_dataset(img_list, csv_dict):
     img_list_clean = []
     for fpath in img_list:
+        if not os.path.exists(fpath):
+            continue
+
         fdir, fname = os.path.split(fpath)
         fname_pre, fname_post = os.path.splitext(fname)
         
@@ -112,11 +122,11 @@ class AlignedDataset(BaseDataset):
 
         self.dir_AB = os.path.join(opt.dataroot, opt.phase)  # get the image directory
         self.AB_paths = sorted(make_dataset(self.dir_AB, opt.max_dataset_size))  # get image paths
-        # print("train dataset path: {}, train dataset size: {}".format(self.dir_AB, len(self.AB_paths)))
+        print("train dataset path: {}, train dataset size: {}".format(self.dir_AB, len(self.AB_paths)))
         # assert(self.opt.load_size >= self.opt.crop_size)   # crop_size should be smaller than the size of loaded image
         self.input_nc = opt.output_nc if opt.direction == 'BtoA' else opt.input_nc
         self.output_nc = opt.input_nc if opt.direction == 'BtoA' else opt.output_nc
-        self.file_face_bboxes = os.path.join(opt.dataroot, 'face_landmarks.csv')  # os.path.join(opt.dataroot, 'face_bboxes_ffhq_all.csv')
+        self.file_face_bboxes = os.path.join(opt.dataroot, 'train_align_straylight.csv')  # os.path.join(opt.dataroot, 'face_bboxes_ffhq_all.csv')
         self.face_bboxes = {}
         # if os.path.exists(self.file_face_bboxes):
         #     with open(self.file_face_bboxes, encoding='utf-8-sig') as f:
@@ -133,9 +143,9 @@ class AlignedDataset(BaseDataset):
         
         # self.dir_M = os.path.join(opt.dataroot, 'mask')
         # servers
-        # self.train_shape = (480, 640)  
+        # self.train_shape = (384, 640)  # (384, 640)   # (384, 640)   # (512, 512)   (288, 480)
         # mobile
-        self.train_shape = (288, 384)  
+        self.train_shape = (144, 256)   # (112, 192)  #(224, 384)  
         self.transform_params_AB = transforms.Compose([
             transforms.Resize([self.train_shape[0], self.train_shape[1]]),
             transforms.ToTensor(),
@@ -145,6 +155,19 @@ class AlignedDataset(BaseDataset):
             transforms.Resize([self.train_shape[0], self.train_shape[1]]),
             transforms.ToTensor(),
         ])
+
+        self.transform_params_augment = A.Compose([
+            # --- 色彩变换 (Color/Photometric) ---
+            # 在通用美颜中，亮度和色相必须同步，保持环境光一致
+            A.RandomBrightnessContrast(p=0.5),
+            A.HueSaturationValue(hue_shift_limit=5, sat_shift_limit=20, val_shift_limit=10, p=0.5),
+            # 模拟色温偏差 (冷暖光)
+            A.RGBShift(r_shift_limit=15, g_shift_limit=15, b_shift_limit=15, p=0.3),
+        ], additional_targets={'gt': 'image'}) 
+
+        self.frontal_files = os.listdir("/mnt/data/liudawei/dataset/EyebagsRetouch/train_align_ratio/0")
+        self.profile_files = os.listdir("/mnt/data/liudawei/dataset/EyebagsRetouch/train_align_ratio/75")
+        self.full_profile_files = os.listdir("/mnt/data/liudawei/dataset/EyebagsRetouch/train_align_ratio/90")
 
     def augment_data(self, AB_path):
         AB_dir, AB_name = os.path.split(AB_path)
@@ -551,6 +574,104 @@ class AlignedDataset(BaseDataset):
     #     img = cv2.resize(img, (w, h), interpolation=cv2.INTER_NEAREST)
     #     return img
 
+    def ffhq_face_alignment(self, landmarks, pad_min=0, pad_max=0, ratio=None):
+        # Calculate auxiliary vectors.
+        eye_left     = landmarks[0]
+        eye_right    = landmarks[1]
+        eye_avg      = (eye_left + eye_right) * 0.5
+        eye_to_eye   = eye_right - eye_left
+        mouth_left   = landmarks[3]
+        mouth_right  = landmarks[4]
+        mouth_avg    = (mouth_left + mouth_right) * 0.5
+        eye_to_mouth = mouth_avg - eye_avg
+        # Choose oriented crop rectangle.
+        x = eye_to_eye - np.flipud(eye_to_mouth) * [-1, 1]
+        x /= np.hypot(*x)
+        
+        # Optional fixed ratio lets two video frames share crop scale.
+        # When omitted, image training keeps the original random behaviour.
+        if ratio is None:
+            ratio = random.choice(list(np.array(range(pad_min, pad_max, 2)) / 100))
+        if np.hypot(*eye_to_eye) * 2.0 >= np.hypot(*eye_to_mouth) * 1.8:
+            x *= np.hypot(*eye_to_eye) * 2.0 * 0.5 * ratio
+        else:
+            x *= np.hypot(*eye_to_mouth) * 1.8 * 0.5 * ratio
+            
+        y = np.flipud(x) * [-1, 1]
+
+        c = eye_avg #+ eye_to_mouth * 0.1
+        # c[0] = (bboxes[0, 0] + bboxes[0, 2]) / 2
+        quad = np.stack([c - x - y * 0.4, c - x + y * 0.8, c + x + y * 0.8, c + x - y * 0.4])
+        return quad
+    
+    def random_color_lab(self, img_bgr, delta_a=0, delta_b=0):
+        # 转换到 Lab
+        lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB).astype(np.float32)
+        L, A, B = cv2.split(lab)
+        # 添加偏移
+        A = np.clip(A + delta_a, 0, 255)
+        B = np.clip(B + delta_b, 0, 255)
+        
+        lab_shifted = cv2.merge([L, A, B]).astype(np.uint8)
+        
+        # 转回 BGR
+        img_out = cv2.cvtColor(lab_shifted, cv2.COLOR_LAB2BGR)
+        return img_out
+    
+    def color_jitter_opencv(
+        self,
+        img,
+        brightness=0.2,
+        contrast=0.2,
+        saturation=0.2,
+        hue=0.05
+    ):
+        """
+        img: BGR uint8 image (OpenCV 读入)
+        return: BGR uint8 image
+        """
+
+        assert img.dtype == np.uint8
+        out = img.astype(np.float32)
+
+        # ----------------------
+        # Brightness
+        # ----------------------
+        if brightness > 0:
+            b = random.uniform(-brightness, brightness) * 255
+            out += b
+
+        # ----------------------
+        # Contrast
+        # ----------------------
+        if contrast > 0:
+            c = random.uniform(1 - contrast, 1 + contrast)
+            mean = out.mean(axis=(0, 1), keepdims=True)
+            out = (out - mean) * c + mean
+
+        out = np.clip(out, 0, 255).astype(np.uint8)
+
+        # ----------------------
+        # Saturation & Hue
+        # ----------------------
+        if saturation > 0 or hue > 0:
+            hsv = cv2.cvtColor(out, cv2.COLOR_BGR2HSV).astype(np.float32)
+
+            # Saturation
+            if saturation > 0:
+                s = random.uniform(1 - saturation, 1 + saturation)
+                hsv[..., 1] *= s
+
+            # Hue
+            if hue > 0:
+                h = random.uniform(-hue, hue) * 180
+                hsv[..., 0] = (hsv[..., 0] + h) % 180
+
+            hsv[..., 1:] = np.clip(hsv[..., 1:], 0, 255)
+            out = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR)
+
+        return out
+
     def __getitem__(self, index):
         """Return a data point and its metadata information.
 
@@ -578,17 +699,52 @@ class AlignedDataset(BaseDataset):
         else:
             # A_name = AB_name_pre.split('_')[0] + AB_name_post
             A_name= AB_name
+
+        # relight_orange_AB_name = "relight_orange_" + AB_name
+        # relight_pinegreen_AB_name = "relight_pinegreen_" + AB_name
+        # relight_purple_AB_name = "relight_purple_" + AB_name
+
+        # AB_names = []
+        # if os.path.exists(os.path.join(AB_dir, relight_orange_AB_name)):
+        #     AB_names.append(relight_orange_AB_name)
+
+        # if os.path.exists(os.path.join(AB_dir, relight_pinegreen_AB_name)):
+        #     AB_names.append(relight_pinegreen_AB_name)
+
+        # if os.path.exists(os.path.join(AB_dir, relight_purple_AB_name)):
+        #     AB_names.append(relight_purple_AB_name)
+
+        # if len(AB_names) > 0 and random.random() >= 0.5:
+        #     AB_name = random.choice(AB_names)
+        #     AB_path = os.path.join(AB_dir, AB_name)
         
-        AB = Image.open(AB_path).convert('RGB')
+        if random.random() > 0.5:
+            AB = Image.open(AB_path).convert('RGB')
+        else:
+            AB = cv2.imread(AB_path, cv2.IMREAD_COLOR)
+            AB = Image.fromarray(cv2.cvtColor(AB.astype(np.uint8), cv2.COLOR_BGR2RGB))
+
+        AB = cv2.cvtColor(np.asarray(copy.deepcopy(AB)), cv2.COLOR_RGB2BGR)
+        if 0.5 < random.random() < 0.75:
+            AB = self.color_jitter_opencv(AB)
+        elif 0.75 <= random.random() < 1.0:
+            AB = self.color_jitter_opencv(AB, brightness=0.4, contrast=0.15, saturation=0.3)
+        AB = Image.fromarray(cv2.cvtColor(AB.astype(np.uint8), cv2.COLOR_BGR2RGB))  
+
         w, h = AB.size
         
         A_name_pre, A_name_post = os.path.splitext(A_name)
-        if A_name_pre + str('.png') in self.face_bboxes.keys():
-            face_landmarks = self.face_bboxes[A_name_pre + str('.png')]
-        else:
-            face_landmarks = self.face_bboxes[A_name_pre + str('.jpg')]
         
-        face_landmarks = np.array(face_landmarks).astype(np.int32).reshape(-1, 2)
+        # if A_name_pre + str('.png') in self.face_bboxes.keys():
+        #     face_points = self.face_bboxes[A_name_pre + str('.png')]
+        # else:
+        #     face_points = self.face_bboxes[A_name_pre + str('.jpg')]
+        face_points = self.face_bboxes[A_name]
+        
+        bbox_xmin, bbox_ymin, bbox_xmax, bbox_ymax = int(float(face_points[0])), \
+            int(float(face_points[1])), int(float(face_points[2])), int(float(face_points[3]))
+        
+        face_landmarks = np.array(face_points[4:]).astype(np.int32).reshape(-1, 2)
         
         '''
         if 'CelebAHQ_' not in AB_path:
@@ -663,20 +819,50 @@ class AlignedDataset(BaseDataset):
         w2 = int(w / 2)
         B = AB.crop((0, 0, w2, h))
         A = AB.crop((w2, 0, w, h))
-        # if random.random() > 0.5:
+        A_copy = copy.deepcopy(A)
+        B_copy = copy.deepcopy(B)
+        
         A = cv2.cvtColor(np.asarray(copy.deepcopy(A)), cv2.COLOR_RGB2BGR)
         B = cv2.cvtColor(np.asarray(copy.deepcopy(B)), cv2.COLOR_RGB2BGR)
+        # if random.random() > 0.5 or "Relight" in AB_path:
         A_LAB, B_LAB = cv2.cvtColor(A, cv2.COLOR_BGR2LAB), cv2.cvtColor(B, cv2.COLOR_BGR2LAB)
-        ratio = random.choice(list(np.array(range(90, 110, 1)) / 100))
+        ratio = random.choice(list(np.array(range(80, 120, 1)) / 100))
         A_LAB[:, :, 0] = np.clip(A_LAB[:, :, 0] * ratio, 0, 255)
         B_LAB[:, :, 0] = np.clip(B_LAB[:, :, 0] * ratio, 0, 255)
         A = cv2.cvtColor(A_LAB.astype(np.uint8), cv2.COLOR_LAB2BGR)
         B = cv2.cvtColor(B_LAB.astype(np.uint8), cv2.COLOR_LAB2BGR)
+        # else:
+        #     # print('augmented')
+        #     augmented = self.transform_params_augment(image=A, gt=B)
+        #     A = augmented['image']
+        #     B = augmented['gt']
+            # print('augmented done')
         A = Image.fromarray(cv2.cvtColor(A.astype(np.uint8), cv2.COLOR_BGR2RGB)) 
         B = Image.fromarray(cv2.cvtColor(B.astype(np.uint8), cv2.COLOR_BGR2RGB))
+        # print('A and B done')
 
+        # do_reight = False
+        # if random.random() >= 0.67:
+        #     max_shift = 30  # 最大色偏范围，可调
+        #     delta_a = np.random.choice(np.arange(-max_shift, max_shift, 2))      # random.uniform(-max_shift, max_shift)
+        #     delta_b = np.random.choice(np.arange(-max_shift, max_shift, 2))      # random.uniform(-max_shift, max_shift)
+        #     A = cv2.cvtColor(np.asarray(copy.deepcopy(A)), cv2.COLOR_RGB2BGR)
+        #     B = cv2.cvtColor(np.asarray(copy.deepcopy(B)), cv2.COLOR_RGB2BGR)
+        #     A = self.random_color_lab(A, delta_a, delta_b)
+        #     B = self.random_color_lab(B, delta_a, delta_b)
+        #     A = Image.fromarray(cv2.cvtColor(A.astype(np.uint8), cv2.COLOR_BGR2RGB)) 
+        #     B = Image.fromarray(cv2.cvtColor(B.astype(np.uint8), cv2.COLOR_BGR2RGB))
+        #     do_reight = True
+        
         # split AB image into A and B
         w, h = A.size
+
+        # if random.random() > 0.5 and do_reight:
+        #     A_h = A_copy.crop((0, 0, w // 2, h))
+        #     B_h = B_copy.crop((0, 0, w // 2, h))
+        #     A.paste(A_h, (0, 0, w//2, h))
+        #     B.paste(B_h, (0, 0, w//2, h))
+            
         
         # load face landmarks
         # source_image = cv2.cvtColor(np.asarray(copy.deepcopy(B)), cv2.COLOR_RGB2BGR)
@@ -731,13 +917,75 @@ class AlignedDataset(BaseDataset):
         # A = Image.fromarray(cv2.cvtColor(source_image_bgr, cv2.COLOR_BGR2RGB)) 
 
         # augment by eye bbox
-        square_bbox, mask_ymin, mask_ymax = self.get_eye_align_roi(B, AB_path)
-        A = A.crop((square_bbox['xmin'], square_bbox['ymin'], square_bbox['xmax'], square_bbox['ymax']))
-        B = B.crop((square_bbox['xmin'], square_bbox['ymin'], square_bbox['xmax'], square_bbox['ymax']))
-        M = np.zeros((h, w, 3), dtype=np.uint8)
-        M[mask_ymin:mask_ymax, square_bbox['xmin']:square_bbox['xmax'], :] = 255
-        M = Image.fromarray(cv2.cvtColor(M, cv2.COLOR_BGR2RGB)) 
-        M = M.crop((square_bbox['xmin'], square_bbox['ymin'], square_bbox['xmax'], square_bbox['ymax']))
+        '''
+        eye_l_x, eye_l_y = int(face_landmarks[0, 0]), int(face_landmarks[0, 1])
+        eye_r_x, eye_r_y = int(face_landmarks[1, 0]), int(face_landmarks[1, 1])
+        eye_c_x, eye_c_y = (eye_l_x + eye_r_x) // 2, (eye_l_y + eye_r_y) // 2
+        top_d, left_d, right_d = eye_c_y - bbox_ymin, eye_c_x - bbox_xmin, bbox_xmax - eye_c_x
+        ratio = random.choice(list(np.array(range(85, 105, 1)) / 100))
+        # print(ratio)
+        pad_d = int(max(top_d, max(left_d, right_d)) * ratio)
+        crop_xmin, crop_ymin = max(0, eye_c_x - pad_d), max(0, eye_c_y - pad_d * 0.4)
+        crop_xmax, crop_ymax = min(eye_c_x + pad_d, w - 1), min(eye_c_y + pad_d * 0.8, h - 1)
+        A = A.crop((crop_xmin, crop_ymin, crop_xmax, crop_ymax))
+        B = B.crop((crop_xmin, crop_ymin, crop_xmax, crop_ymax))
+        '''
+
+        if AB_name in self.full_profile_files:
+            pad_min, pad_max = 75, 100
+        elif AB_name in self.profile_files:
+            pad_min, pad_max = 85, 105
+        else:
+            pad_min, pad_max = 90, 105
+        
+        self.quad = self.ffhq_face_alignment(face_landmarks, pad_min, pad_max)
+        eye_h, eye_w = int(np.sqrt(np.sum((self.quad[0] - self.quad[1])**2))), int(np.sqrt(np.sum((self.quad[0] - self.quad[3])**2)))
+        self.eye_quad = np.array([
+            [0, 0],                     # 左上角
+            [0, eye_h - 1],             # 左下角
+            [eye_w - 1, eye_h - 1],     # 右下角
+            [eye_w - 1, 0]              # 右上角
+        ], dtype=np.float32)
+        
+        matrix = cv2.getAffineTransform(src=self.quad[0:3, :].astype(np.float32), dst=self.eye_quad[0:3, :])
+        
+        A, B = np.array(A), np.array(B)
+        A = cv2.warpAffine(
+            A,
+            matrix,
+            (eye_w, eye_h),
+            None,
+            flags=cv2.INTER_AREA,
+            borderMode=cv2.BORDER_CONSTANT,
+        )
+
+        B = cv2.warpAffine(
+            B,
+            matrix,
+            (eye_w, eye_h),
+            None,
+            flags=cv2.INTER_AREA,
+            borderMode=cv2.BORDER_CONSTANT,
+        )
+
+        M = np.zeros_like(A)
+
+        A = Image.fromarray(A.astype(np.uint8)) 
+        B = Image.fromarray(B.astype(np.uint8))
+        M = Image.fromarray(M)
+
+        # M = np.zeros((h, w, 3), dtype=np.uint8)
+        # M = Image.fromarray(M)
+        # M = M.crop((crop_xmin, crop_ymin, crop_xmax, crop_ymax))
+
+
+        # square_bbox, mask_ymin, mask_ymax = self.get_eye_align_roi(B, AB_path)
+        # A = A.crop((square_bbox['xmin'], square_bbox['ymin'], square_bbox['xmax'], square_bbox['ymax']))
+        # B = B.crop((square_bbox['xmin'], square_bbox['ymin'], square_bbox['xmax'], square_bbox['ymax']))
+        # M = np.zeros((h, w, 3), dtype=np.uint8)
+        # M[mask_ymin:mask_ymax, square_bbox['xmin']:square_bbox['xmax'], :] = 255
+        # M = Image.fromarray(cv2.cvtColor(M, cv2.COLOR_BGR2RGB)) 
+        # M = M.crop((square_bbox['xmin'], square_bbox['ymin'], square_bbox['xmax'], square_bbox['ymax']))
 
         # print('ratio_mask: {}, ratio_A: {}'.format(ratio_mask, ratio_A))
         # A.save('A.png'), B.save('B.png'), M.save('M.png')
@@ -764,7 +1012,23 @@ class AlignedDataset(BaseDataset):
             A = A.transpose(Image.FLIP_LEFT_RIGHT)
             B = B.transpose(Image.FLIP_LEFT_RIGHT)
             M = M.transpose(Image.FLIP_LEFT_RIGHT)
+
+        if AB_name in self.profile_files:
+            angle = random.uniform(-5, 5)
+            A = A.rotate(angle, expand=False, resample=Image.BICUBIC, fillcolor=(0, 0, 0))
+            B = B.rotate(angle, expand=False, resample=Image.BICUBIC, fillcolor=(0, 0, 0))
+        elif AB_name in self.full_profile_files:
+            angle = random.uniform(-7.5, 7.5)
+            A = A.rotate(angle, expand=False, resample=Image.BICUBIC, fillcolor=(0, 0, 0))
+            B = B.rotate(angle, expand=False, resample=Image.BICUBIC, fillcolor=(0, 0, 0))
+        else:
+            pass
         
+        
+
+        # diff = ImageChops.difference(A, B)
+        # if diff.getbbox() is None:
+        #     print("{}: A and B same".format(AB_path))
         # print(AB_path)
         # A_image = util.tensor2im(A)
         # B_image = util.tensor2im(B)
@@ -774,10 +1038,11 @@ class AlignedDataset(BaseDataset):
         A_t = self.transform_params_AB(A)
         B_t = self.transform_params_AB(B)
         A_b = self.transform_params_base(A)
+        B_b = self.transform_params_base(B)
         M_t = self.transform_params_base(M)
         # B_Base = self.transform_params_base(B)
 
-        return {'A': A_t, 'B': B_t, 'A_b' : A_b, 'M': M_t, 'A_paths': AB_path, 'B_paths': AB_path, 'ratio_mask': ratio_mask_2, 'ratio_A': ratio_A_2}
+        return {'A': A_t, 'B': B_t, 'A_b' : A_b, 'B_b' : B_b, 'M': M_t, 'A_paths': AB_path, 'B_paths': AB_path, 'ratio_mask': ratio_mask_2, 'ratio_A': ratio_A_2}
 
     def __len__(self):
         """Return the total number of images in the dataset."""
